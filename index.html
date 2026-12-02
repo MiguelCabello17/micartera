@@ -192,7 +192,8 @@ tr.click:hover td { background: var(--surface-2); }
 .list .val { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--ink-2); }
 .list .val b { color: var(--ink); font-weight: 600; font-size: 14px; }
 .ic.ok { background: var(--good); } .ic.warn { background: var(--warn); color: #111; } .ic.bad { background: var(--bad); } .ic.info { background: var(--muted); } .ic.num { background: var(--accent-bg); color: var(--accent); }
-.callout { background: var(--accent-bg); border-radius: 12px; padding: 13px 16px; font-size: 13.5px; color: var(--ink); display: flex; gap: 10px; align-items: flex-start; }
+.callout { background: var(--accent-bg); border-radius: 12px; padding: 13px 16px; font-size: 13.5px; color: var(--ink); display: block; line-height: 1.5; }
+.callout.row { display: flex; gap: 10px; align-items: flex-start; }
 .callout.warn { background: rgba(242,166,0,.12); }
 .small { font-size: 12px; color: var(--ink-3); }
 .muted { color: var(--ink-2); }
@@ -234,6 +235,13 @@ tr.click:hover td { background: var(--surface-2); }
 .drop p { color: var(--ink-2); margin: 0 0 20px; }
 .err { color: var(--bad); margin-top: 12px; font-size: 13px; }
 .hidden { display: none !important; }
+.mkts { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 0; padding: 0; overflow: hidden; }
+.mkt { padding: 12px 14px; border-right: 1px solid var(--grid); border-bottom: 1px solid var(--grid); min-width: 0; }
+.field { display: grid; gap: 6px; margin-top: 12px; }
+.field label { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.field input, .field select { border: 1px solid var(--border); background: var(--surface-2); border-radius: 9px; padding: 9px 11px; font-size: 13.5px; width: 100%; }
+.ok-msg { color: var(--up); font-size: 12.5px; margin-top: 8px; } .bad-msg { color: var(--down); font-size: 12.5px; margin-top: 8px; }
+.sim { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; }
 .bell { position: relative; }
 .badge { position: absolute; top: -5px; right: -5px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--bad); color: #fff; font-size: 10.5px; font-weight: 700; display: grid; place-items: center; }
 .switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -258,7 +266,9 @@ tr.click:hover td { background: var(--surface-2); }
     <div class="topbar">
       <h1 id="title">Mi Cartera</h1>
       <span class="sync" id="sync"><span class="d"></span><span id="syncTxt">Sin conectar</span></span>
+      <span class="sync hidden" id="livePill"><span class="d"></span><span id="liveTxt"></span></span>
       <span class="spacer"></span>
+      <button class="btn icon" id="gearBtn" title="Conexiones" aria-label="Conexiones"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
       <button class="btn hidden" id="installBtn">Instalar app</button>
       <button class="btn icon bell" id="bellBtn" title="Avisos y notificaciones" aria-label="Avisos y notificaciones"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg><span class="badge hidden" id="bellBadge"></span></button>
       <button class="btn hidden" id="reconnectBtn">Reconectar con el Excel</button>
@@ -272,6 +282,7 @@ tr.click:hover td { background: var(--surface-2); }
           <h2>Conecta tu Excel</h2>
           <p id="emptyTxt">Elige <b>Seguimiento_BuyHold.xlsx</b> una vez. A partir de ahí, cada vez que guardes el Excel la app se actualiza sola. Todo se lee en tu ordenador.</p>
           <button class="btn primary" id="connectBig">Elegir el Excel</button>
+          <button class="btn" id="connectDrive" style="margin-left:6px">Conectar Google Drive</button>
           <div class="err" id="err"></div>
         </div>
       </section>
@@ -346,7 +357,7 @@ function parseWorkbook(wb) {
     D.total = { valor: n('B5'), aportado: n('D5'), rent: n('F5'), pesoFondos: n('H5'), patrimonio: n('J5'), plusvalia: n('F12'), divCobrados: n('G12'), ganancia: n('H12') }; }
   { const ws = sheet('Mi cartera'), g = G(ws), n = N(ws);
     D.cartera = { coste: n('H6'), valor: n('I6'), plusvalia: n('J6'), hoy: n('K6'), plusPct: n('L6'), divAnual: n('M6'), rentCoste: n('N6'), rentViva: n('O6'), divCobrados: n('P6'), rentTotal: n('Q6'), rentHoy: n('R6'),
-      sinAir: { valor: n('I7'), rentTotal: n('Q7'), nota: g('S7') } };
+      sinAir: { valor: n('I7'), rentTotal: n('Q7'), nota: g('S7') }, excl: [g('S6'), g('T6')].filter(v => typeof v === 'string' && v.length <= 10) };
     const hr = findRow(ws, 'B', 'Ticker', 5, 40) || 14;
     D.pos = table(ws, hr, 'B', 'W', 'Ticker').map(o => ({ tk: o['Ticker'], emp: o['Empresa'], div: o['Divisa'], acc: o['Acciones'], pm: o['Precio medio de compra'], cobrado: o['Dividendos cobrados (€)'], precio: o['Precio vivo'], hoy: o['Hoy'], hoyE: o['Variación hoy (€)'], coste: o['Coste (€)'], valor: o['Valor (€)'], plus: o['Plusvalía (€)'], plusPct: o['Plusvalía %'], divAnual: o['Dividendo anual (€)'], rentCoste: o['Rentab. sobre coste'], rentViva: o['Rentab. viva'], rentTotal: o['Rentab. total'], peso: o['Peso'], veredicto: o['Veredicto vivo'], sector: o['Sector'] }));
     D.sectores = [];
@@ -354,7 +365,7 @@ function parseWorkbook(wb) {
   }
   { const ws = sheet('Evolución cartera'), n = N(ws);
     D.evo = [];
-    for (let r = 7; r < 120; r++) { const f = n('B' + r), v = n('O' + r); if (!isNum(f)) break; if (!isNum(v)) continue; D.evo.push({ f, valor: v, invertido: n('P' + r), rent: n('Q' + r), div: n('E' + r) }); }
+    for (let r = 7; r < 120; r++) { const f = n('B' + r), v = n('O' + r); if (!isNum(f)) break; if (!isNum(v)) continue; D.evo.push({ f, valor: v, invertido: n('P' + r), rent: n('Q' + r), div: n('E' + r), acc: n('C' + r), invAcc: n('D' + r) }); }
   }
   { const ws = sheet('Calendario dividendos'), g = G(ws), n = N(ws), cols = 'GHIJKLMNOPQR'.split('');
     D.cal = { anio: g('U5'), est: cols.map(c => n(c + '6') || 0), cob: cols.map(c => n(c + '7') || 0), totEst: n('S6') };
@@ -419,6 +430,61 @@ function parseWorkbook(wb) {
     for (let r = hr; r < hr + 400; r++) { const tk = cv(ws, enc({ r, c: 0 })); if (!tk) break; const a = []; for (let c = 2; c <= 54; c++) { const v = cv(ws, enc({ r, c })); a.push(isNum(v) ? v : null); } D.cot.s[tk] = a; }
   }
   { const ws = sheet('Sectores'); const hr = findRow(ws, 'A', 'Sector', 1, 20) || 4; D.sect = table(ws, hr, 'A', 'N', 'Sector'); }
+  const opt = fn => { try { fn(); } catch (e) { console.warn(e); } };
+  // Operaciones (para TIR, comparación con el índice, historial de la ficha y simulador FIFO)
+  opt(() => { const ws = sheet('Operaciones'); const hr = findRow(ws, 'B', 'Fecha', 1, 20) || 4;
+    D.ops = table(ws, hr, 'B', 'O', 'Fecha').filter(o => isNum(o['Fecha'])).map(o => ({ f: o['Fecha'], tk: o['Ticker'], emp: o['Empresa'], tipo: o['Tipo'], acc: o['Acciones'], precio: o['Precio (divisa local)'], com: o['Comisión (divisa local)'], div: o['Divisa'], fx: o['Tipo de cambio a €'], eur: o['Importe (€)'] })); });
+  // Proyección a 50 años
+  opt(() => { const ws = sheet('Proyección'), g = G(ws), n = N(ws);
+    const P = D.proy = { hitos: [['M4', 'M5', 'M6'], ['P4', 'P5', 'P6'], ['M8', 'M9', 'M10'], ['P8', 'P9', 'P10']].map(([a, b, c]) => ({ l: g(a), v: n(b), s: g(c) })), sup: [], anual: [] };
+    for (let r = 5; r <= 17; r++) { const l = g('B' + r), v = n('C' + r); if (l && v != null) P.sup.push({ l, v }); }
+    for (let r = 5; r <= 17; r++) { const l = g('I' + r), v = n('K' + r); if (l && v != null && !/Fecha|Primer mes/i.test(l)) P.sup.push({ l, v }); }
+    for (let r = 6; r < 120; r++) { const a = n('T' + r); if (!isNum(a)) break; P.anual.push({ anio: a, edad: n('U' + r), fase: g('V' + r), aport: n('W' + r), pat: n('X' + r), patHoy: n('Y' + r), renta: n('Z' + r), div: n('AA' + r) }); } });
+  // Plan financiero: reparto del ahorro, pasos, vivienda y pareja
+  opt(() => { const ws = sheet('Plan financiero'), g = G(ws), n = N(ws);
+    const F = D.planf = { reparto: [], pasos: [], hip: [], viv: [], pareja: [], vivTxt: g('F70'), parejaTxt: g('F100'), colchon: n('C16'), reserva: n('C18'), libre: n('C19') };
+    for (let r = 6; r <= 10; r++) { const l = g('G' + r); if (l) F.reparto.push({ l, mes: n('H' + r), anio: n('I' + r) }); }
+    for (let r = 13; r <= 60; r++) { const k = n('F' + r), t = g('G' + r); if (isNum(k) && typeof t === 'string' && t.length > 30) F.pasos.push({ k, t }); }
+    for (let r = 22; r <= 30; r++) { const l = g('B' + r), v = n('C' + r); if (l && v != null) F.hip.push({ l, v }); }
+    for (let r = 56; r <= 69; r++) { const l = g('G' + r); if (l) F.viv.push({ l, a: g('H' + r), b: g('I' + r) }); }
+    for (let r = 84; r <= 99; r++) { const l = g('G' + r); if (l && l !== 'JUNTOS') F.pareja.push({ l, a: g('H' + r), b: g('I' + r) }); } });
+  // Previsión de dividendos a 10 años
+  opt(() => { const ws = sheet('Previsión dividendos'), g = G(ws), n = N(ws), cols = 'CDEFGHIJKLM'.split('');
+    D.prev = { anios: cols.map(c => g(c + '14')), filas: [], real: n('C21'), realPct: n('C22') };
+    for (let r = 15; r <= 20; r++) { const l = g('B' + r); if (l) D.prev.filas.push({ l, v: cols.map(c => n(c + r)) }); } });
+  // Renta (fiscalidad)
+  opt(() => { const ws = sheet('Renta'), g = G(ws), n = N(ws);
+    const R = D.renta = { anio: n('C4'), tramos: [], ventas: [], totalAcc: n('G30'), fondos: { reemb: n('G33'), gan: n('G34'), trasp: n('G35') },
+      div: { bruto: n('G38'), ret: n('G39'), retEs: n('G40'), retExt: n('G41'), ddi: n('G42') }, res: [], nunca: [g('E59'), g('E60')].filter(Boolean), jub: [], jubTxt: g('I80') };
+    for (let r = 6; r <= 12; r++) { const d = n('J' + r), h = n('K' + r), t = n('L' + r); if (isNum(d) && isNum(t)) R.tramos.push({ d, h, t }); }
+    for (let r = 9; r <= 29; r++) { const f = n('B' + r); if (isNum(f)) R.ventas.push({ f, tk: g('C' + r), acc: n('D' + r), venta: n('E' + r), coste: n('F' + r), gan: n('G' + r) }); }
+    for (let r = 45; r <= 53; r++) { const l = g('B' + r); if (l) R.res.push({ l, v: n('G' + r) }); }
+    for (let r = 73; r <= 79; r++) { const l = g('I' + r); if (l) R.jub.push({ l, v: n('L' + r) }); } });
+  // Umbral «Cerca» de la entrada (Instrucciones) para recalcular señales con precios en vivo
+  opt(() => { D.cerca = N(sheet('Instrucciones'))('C8'); });
+  // Entradas de la Proyección (para recalcularla en la app con el valor de hoy)
+  opt(() => { const n = N(sheet('Proyección')), c = {};
+    ['C5', 'C6', 'C7', 'C8', 'C9', 'C10', 'C11', 'C12', 'C13', 'C14', 'C15', 'C16', 'G5', 'G6', 'G7', 'G8', 'G9', 'G10', 'G11', 'G12', 'G13', 'G14', 'K5', 'K6', 'K7', 'K8', 'K11', 'K12', 'K13', 'K14', 'K15', 'K16', 'M5', 'P5', 'M9', 'P9'].forEach(a => c[a] = n(a));
+    D.proyIn = c; });
+  // Parámetros del Plan financiero que usan el Panel mercados y los Objetivos
+  opt(() => { const ws = sheet('Plan financiero'), n = N(ws), g = G(ws);
+    D.pf = { fondosMes: n('H8'), accMes: n('H9'), nucleo: g('C79'), pesoNucleo: n('C80'), diaCompra: n('C81'), extraPct: n('C82'), umbral: n('C83'), liqMes: n('C93'), gastoMes: n('C38'), neto: n('C36'), bonus: n('C37'), patrimonio: n('C6'), fondos: n('C9'), acciones: n('C8'), objIndex: n('C44') }; });
+  // Sin plan de pensiones: se quita de todo lo que muestra la app (aunque siga en el Excel)
+  opt(() => {
+    const noPen = t => !/pensi[oó]n/i.test(String(t || '')), X = D.prox, F = D.planf;
+    const penMes = F ? ((F.reparto.find(r => !noPen(r.l)) || {}).mes || 0) : 0;
+    X.pasos = X.pasos.filter(p => noPen(p.t)).map((p, i) => ({ ...p, k: i + 1 }));
+    if (isNum(X.aInvertir)) X.aInvertir -= penMes;
+    X.aInvTxt = String(X.aInvTxt || '').replace(/\s*·\s*pensi[oó]n[^·+]*/i, '').replace(/\s*\+\s*/g, ' · ').trim();
+    X.cal = X.cal.map(r => ({ ...r, pension: 0, total: (r.fondos || 0) + (r.acc || 0) + (r.liq || 0), que: String(r.que || '').split('·').map(s => s.trim()).filter(noPen).join(' · ') }));
+    if (F) {
+      F.reparto = F.reparto.filter(r => noPen(r.l));
+      const tot = F.reparto.find(r => /^Total/i.test(r.l)), rest = F.reparto.filter(r => !/^Total/i.test(r.l));
+      if (tot) { tot.mes = rest.reduce((a, r) => a + (r.mes || 0), 0); tot.anio = rest.reduce((a, r) => a + (r.anio || 0), 0); }
+      F.pasos = F.pasos.filter(p => noPen(p.t)).map((p, i) => ({ ...p, k: i + 1 }));
+    }
+    if (D.proy) D.proy.sup = D.proy.sup.filter(s => noPen(s.l));
+  });
   return D;
 }
 
@@ -430,8 +496,9 @@ const idb = (() => {
 })();
 let DATA = null, META = null, HANDLE = null, POLL = null, SEGMAP = {};
 const UI = { tab: 'resumen', ficha: null, sort: { k: 'valor', d: -1 }, q: { text: '', lista: '', mercado: '', sector: '', ver: '', calidad: false, cartera: false, sort: 'puntos' }, bsort: { k: 'Puntos de compra', d: -1 }, mkTab: 'fondos' };
-try { Object.assign(UI, JSON.parse(localStorage.getItem('micartera.ui') || '{}'), { ficha: null }); } catch (e) {}
-const saveUI = () => { try { localStorage.setItem('micartera.ui', JSON.stringify({ tab: UI.tab, q: UI.q, sort: UI.sort, bsort: UI.bsort, mkTab: UI.mkTab })); } catch (e) {} };
+try { Object.assign(UI, JSON.parse(localStorage.getItem('micartera.ui') || '{}'), { ficha: null, panel: null }); } catch (e) {}
+if (UI.tab === 'salud') { UI.tab = 'plan'; UI.planTab = 'salud'; }
+const saveUI = () => { try { localStorage.setItem('micartera.ui', JSON.stringify({ tab: UI.tab, q: UI.q, sort: UI.sort, bsort: UI.bsort, mkTab: UI.mkTab, planTab: UI.planTab })); } catch (e) {} };
 
 function setSync(state, txt) {
   const el = document.getElementById('sync'); el.className = 'sync ' + (state || '');
@@ -441,7 +508,9 @@ function setSync(state, txt) {
 function syncLabel() {
   if (!META) return;
   const t = new Date(META.mod), s = t.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' }) + ' ' + t.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
-  if (POLL) setSync('live', 'En vivo · Excel guardado ' + s);
+  if (CONN.drive && DRIVE_ERR) setSync('warn', 'Google Drive: ' + DRIVE_ERR);
+  else if (CONN.drive && META.src === 'drive') setSync('live', 'Google Drive · Excel guardado ' + s);
+  else if (POLL) setSync('live', 'En vivo · Excel guardado ' + s);
   else if (HANDLE) setSync('warn', 'Pausado · Excel del ' + s);
   else setSync('', 'Excel del ' + s);
 }
@@ -456,6 +525,7 @@ async function loadBuffer(buf, meta, silent) {
     const first = !DATA; const avisos = first ? [] : diffData(DATA, D);
     DATA = D; META = meta; indexSeg();
     refreshReminders().then(() => { if (avisos.length) handleAvisos(avisos); });
+    postState(!first); loadBench(); if (CONN.worker && !LIVE_AT) refreshLive();
     idb.set('data', { DATA, META });
     show(); if (!first && silent) toast('Actualizado con los últimos cambios del Excel');
     return true;
@@ -495,6 +565,9 @@ async function init() {
   const saved = await idb.get('data');
   if (saved && saved.DATA) { DATA = saved.DATA; META = saved.META; indexSeg(); show(); refreshReminders(); }
   updateBell();
+  await idb.set('conn', CONN);
+  startLive(); loadBench();
+  if (CONN.drive && CONN.key) { startDrive(); if (!DATA) { showEmpty(); document.getElementById('emptyTxt').textContent = 'Descargando tu Excel de Google Drive…'; } return; }
   HANDLE = await idb.get('handle');
   if (HANDLE && HANDLE.queryPermission) {
     let p = 'prompt'; try { p = await HANDLE.queryPermission({ mode: 'read' }); } catch (e) {}
@@ -509,9 +582,11 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 const SUF = { 'BME': '.MC', 'Euronext París': '.PA', 'Euronext Ámsterdam': '.AS', 'Euronext Bruselas': '.BR', 'Xetra': '.DE', 'Borsa Italiana': '.MI', 'LSE': '.L', 'NYSE': '', 'Nasdaq': '' };
 const DOM = { MMM:'3m.com',ABBV:'abbvie.com',ABN:'abnamro.com',ANA:'acciona.com',ANE:'acciona-energia.com',ACX:'acerinox.com',AENA:'aena.es',AD:'aholddelhaize.com',AIR:'airbus.com',ALV:'allianz.com',ALM:'almirall.com',MO:'altria.com',AMS:'amadeus.com',AMGN:'amgen.com',MT:'arcelormittal.com',ADM:'adm.com',ASRNL:'asrnederland.nl',G:'generali.com',ABF:'abf.co.uk',T:'att.com',A3M:'atresmediacorporacion.com',AV:'aviva.com',CS:'axa.com',AZK:'azkoyen.com',SAB:'bancsabadell.com',SAN:'santander.com',BKT:'bankinter.com',BAS:'basf.com',BBVA:'bbva.com',BMW:'bmw.com',EN:'bouygues.com',BP:'bp.com',BMY:'bms.com',BATS:'bat.com','BT.A':'bt.com',CABK:'caixabank.com',CA:'carrefour.com',CVX:'chevron.com',CIE:'cieautomotive.com',CSCO:'cisco.com',KO:'coca-cola.com',DTE:'telekom.com',DHL:'dhl.com',DGE:'diageo.com',DUK:'duke-energy.com',EOAN:'eon.com',EBRO:'ebrofoods.es',ENG:'enagas.es',ELE:'endesa.com',ENEL:'enel.com',ENGI:'engie.com',ENI:'eni.com',XOM:'exxonmobil.com',FAE:'faes.es',FER:'ferrovial.com',FDR:'fluidra.com',GIS:'generalmills.com',GEST:'gestamp.com',DOM:'dominion-global.com',ACS:'grupoacs.com',GSK:'gsk.com',HNR1:'hannover-re.com',HSBA:'hsbc.com',IBE:'iberdrola.com',IBM:'ibm.com',IMB:'imperialbrandsplc.com',ITX:'inditex.com',INGA:'ing.com',COL:'inmocolonial.com',ISP:'intesasanpaolo.com',JNJ:'jnj.com',KBC:'kbc.com',KMB:'kimberly-clark.com',LI:'klepierre.com',KPN:'kpn.com',KHC:'kraftheinzcompany.com',ROVI:'rovi.es',LAND:'landsec.com',LGEN:'legalandgeneral.com',LDA:'lineadirecta.com',LLOY:'lloydsbankinggroup.com',LMT:'lockheedmartin.com',LOG:'grupologista.com',LYB:'lyondellbasell.com',MAP:'mapfre.com',MBG:'mercedes-benz.com',MRK:'merck.com',MRL:'merlinproperties.com',MET:'metlife.com',ML:'michelin.com',MCM:'miquelycostas.com',MUV2:'munichre.com',NG:'nationalgrid.com',NTGY:'naturgy.com',NWG:'natwestgroup.com',NKE:'nike.com',NN:'nn-group.com',ORA:'orange.com',PEP:'pepsico.com',RI:'pernod-ricard.com',PFE:'pfizer.com',PM:'pmi.com',PST:'posteitaliane.it',PG:'pg.com',PSG:'prosegur.com',CASH:'prosegurcash.com',PRU:'prudential.com',O:'realtyincome.com',RED:'redeia.com',REP:'repsol.com',RIO:'riotinto.com',RWE:'rwe.com',SCYR:'sacyr.com','SAN.PA':'sanofi.com',SVT:'severntrent.com',SHEL:'shell.com',SRG:'snam.it',SOLV:'solventum.com',SSE:'sse.com',SDLF:'standardlife.co.uk',TROW:'troweprice.com',TLGO:'talgo.com',TEF:'telefonica.com',TRN:'terna.it',TSCO:'tescoplc.com',TXN:'ti.com',HD:'homedepot.com',SO:'southerncompany.com',TTE:'totalenergies.com',USB:'usbank.com',URW:'urw.com',UNI:'unicajabanco.es',UCG:'unicreditgroup.eu',ULVR:'unilever.com',UPS:'ups.com',UU:'unitedutilities.com',VIE:'veolia.com',VZ:'verizon.com',VICI:'viciproperties.com',VID:'vidrala.com',DG:'vinci.com',VIS:'viscofan.com',VOD:'vodafone.com',WPC:'wpcarey.com' };
 const MONO = ['#257de0', '#0f9d7a', '#6a4ce2', '#d9480f', '#c2255c', '#1864ab', '#2b8a3e', '#5f3dc4', '#e67700', '#0b7285'];
+const SYM_FIX = { MT: 'MTS.MC' }; // códigos que en Yahoo Finance son distintos al del Excel
 function symbolFor(tk) {
-  const s = SEGMAP[tk]; if (/\.\w+$/.test(tk) && tk !== 'BT.A') return tk;
-  const suf = s ? (SUF[s['Bolsa']] ?? '') : '.MC';
+  if (SYM_FIX[tk]) return SYM_FIX[tk];
+  if (/\.\w+$/.test(tk) && tk !== 'BT.A') return tk;
+  const b = BOLSA[tk], suf = b != null ? (SUF[b] ?? '') : '.MC';
   return tk.replace('.', '-') + suf;
 }
 function logo(tk, name, size = '') {
@@ -528,7 +603,373 @@ window.logoFail = img => {
   if (!img.dataset.tried && span.dataset.dom) { img.dataset.tried = 1; img.src = 'https://www.google.com/s2/favicons?domain=' + span.dataset.dom + '&sz=128'; img.onload = () => { if (img.naturalWidth < 32) monoize(span); }; img.onerror = () => monoize(span); return; }
   monoize(span);
 };
-function indexSeg() { SEGMAP = {}; (DATA.seg || []).forEach(s => SEGMAP[s['Ticker']] = s); }
+function indexSeg() { derive(); }
+
+/* ================= conexiones: Google Drive (fase 1) + servidor (fases 2 y 3) ================= */
+let CONN = { drive: '', worker: '', key: '', moveAlert: 0.04 };
+try { Object.assign(CONN, JSON.parse(localStorage.getItem('micartera.conn') || '{}')); } catch (e) {}
+async function saveConn() { try { localStorage.setItem('micartera.conn', JSON.stringify(CONN)); } catch (e) {} await idb.set('conn', CONN); }
+const wurl = p => CONN.worker.trim().replace(/\/+$/, '') + p;
+async function api(path, opts = {}) {
+  const r = await fetch(wurl(path), { ...opts, headers: { Authorization: 'Bearer ' + CONN.key, ...(opts.body ? { 'Content-Type': 'application/json' } : {}) } });
+  const j = await r.json().catch(() => ({ error: 'Respuesta no válida del servidor (' + r.status + ')' }));
+  if (!r.ok || (j && j.error)) throw new Error((j && j.error) || ('Error ' + r.status));
+  return j;
+}
+
+// Fase 1 · Excel desde Google Drive (Apps Script)
+let DRIVE_T = null, DRIVE_ERR = '';
+function driveUrl(meta) { const u = new URL(CONN.drive.trim()); u.searchParams.set('key', CONN.key); if (meta) u.searchParams.set('meta', '1'); u.searchParams.set('_', Date.now()); return u.toString(); }
+async function driveMeta() { const m = await (await fetch(driveUrl(true))).json(); if (m.error) throw new Error(m.error); return m; }
+async function driveCheck(force) {
+  if (!CONN.drive || !CONN.key) return;
+  const m = await driveMeta();
+  DRIVE_ERR = '';
+  if (!force && DATA && META && META.src === 'drive' && META.mod === m.modified) { syncLabel(); return; }
+  setSync('live', 'Descargando el Excel de Google Drive…');
+  const d = await (await fetch(driveUrl(false))).json();
+  if (d.error) throw new Error(d.error);
+  const bin = atob(d.b64), u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  await loadBuffer(u8.buffer, { name: d.name, mod: d.modified, size: d.size, src: 'drive' }, !!DATA);
+  syncLabel();
+}
+function startDrive() {
+  clearInterval(DRIVE_T); if (!CONN.drive || !CONN.key) return;
+  const run = () => driveCheck(false).catch(e => { DRIVE_ERR = e.message; syncLabel(); });
+  run(); DRIVE_T = setInterval(() => { if (document.visibilityState === 'visible') run(); }, 120000);
+}
+
+// Fase 2 · Precios en vivo (servidor → Yahoo Finance)
+let LIVE = {}, LIVE_AT = 0, LIVE_T = null, LIVE_ERR = '', BOLSA = {};
+let V = { pos: [], C: {}, T: {}, P: {}, seg: [], live: false };
+const MARKETS = [['^IBEX', 'IBEX 35'], ['^STOXX50E', 'Euro Stoxx 50'], ['^GDAXI', 'DAX'], ['^FTSE', 'FTSE 100'], ['^GSPC', 'S&P 500'], ['^IXIC', 'Nasdaq'], ['^N225', 'Nikkei 225'], ['EURUSD=X', 'EUR/USD'], ['BZ=F', 'Brent'], ['GC=F', 'Oro'], ['BTC-EUR', 'Bitcoin']];
+// ETF (nombre «… (TICKER)») → símbolo de Yahoo. Los de iShares/Xtrackers/Vanguard/… se toman de Xetra; el de IBEX, de Madrid.
+const ETF_FIX = { LYXIB: 'LYXIB.MC' };
+function etfSym(name) { const m = String(name || '').match(/\(([A-Z0-9]+)\)/); return m ? (ETF_FIX[m[1]] || m[1] + '.DE') : null; }
+function idxSym(i) { return etfSym(i['ETF que lo sigue (vivo)']); }
+let META52 = {}, META52_AT = 0;
+async function loadMeta52() {
+  if (!CONN.worker || !CONN.key || Date.now() - META52_AT < 1800000) return;
+  const syms = [...new Set([...(DATA.mk.indices || []).map(idxSym), ...(DATA.mk.etfs || []).map(e => etfSym(e['ETF']))].filter(Boolean))];
+  try { META52 = await api('/api/meta?s=' + encodeURIComponent(syms.join(','))); META52_AT = Date.now(); } catch (e) { console.warn('52s', e); }
+}
+
+/* ================= lógica del Excel recalculada en la app ================= */
+// Panel mercados: misma regla que el Excel (desde máx. 52 sem. ≤ −umbral → 🟢 compra extra; ≥ −2 % → 🟡 en máximos)
+function mkLive() {
+  const M0 = DATA.mk, pf = DATA.pf || {}; if (!LIVE_AT) return M0;
+  const umbral = isNum(pf.umbral) ? pf.umbral : 0.1, extra = isNum(pf.extraPct) ? pf.extraPct : 0.5;
+  const senal = d => !isNum(d) ? '—' : d <= -umbral ? '🟢 Compra extra' : d >= -0.02 ? '🟡 En máximos' : '⚪ Normal';
+  const etfs = (M0.etfs || []).map(e => {
+    const s = etfSym(e['ETF']), q = LIVE[s], m = META52[s]; if (!q || !isNum(q.p)) return e;
+    const o = { ...e, __live: true, 'Precio': q.p };
+    if (isNum(q.pc) && q.pc) o['Hoy'] = q.p / q.pc - 1;
+    if (isNum(e['Cierre 31-dic'])) o['2026'] = q.p / e['Cierre 31-dic'] - 1;
+    if (m && isNum(m.hi52)) { o['Desde máx. 52 sem.'] = q.p / m.hi52 - 1; o['Señal'] = senal(o['Desde máx. 52 sem.']); }
+    return o;
+  });
+  const etfBy = {}; etfs.forEach(e => etfBy[e['ETF']] = e);
+  let indices = (M0.indices || []).map(i => {
+    const e = etfBy[i['ETF que lo sigue (vivo)']], q = LIVE[idxSym(i)]; if (!e || !e.__live) return i;
+    return { ...i, __live: true, __sp: q && q.sp, 'Precio ETF': e['Precio'], 'Hoy': e['Hoy'], '2026 (€)': e['2026'], 'Desde máx. 52 sem.': e['Desde máx. 52 sem.'], 'Señal': e['Señal'] };
+  });
+  indices = indices.map(i => ({ ...i, 'Ranking oportunidad': i['¿Satélite?'] === 'Sí' && isNum(i['Desde máx. 52 sem.']) ? indices.filter(x => x['¿Satélite?'] === 'Sí' && isNum(x['Desde máx. 52 sem.']) && x['Desde máx. 52 sem.'] < i['Desde máx. 52 sem.']).length + 1 : '—' }));
+  // Compra del mes: núcleo fijo + los 3 satélites «Sí» que más caen desde su máximo
+  const byName = n => indices.find(i => i['Índice'] === n);
+  const nucleo = pf.nucleo || (M0.compra[0] || {})['Índice'], wN = isNum(pf.pesoNucleo) ? pf.pesoNucleo : 0.7, mes = isNum(pf.fondosMes) ? pf.fondosMes : 0;
+  const sats = indices.filter(i => isNum(i['Ranking oportunidad'])).sort((a, b) => a['Ranking oportunidad'] - b['Ranking oportunidad']).slice(0, 3);
+  const fila = (i, papel, w) => {
+    const fondo = String(i['Fondo indexado para comprar'] || ''), etf = etfBy[i['ETF que lo sigue (vivo)']] || {}, ex = /extra/i.test(i['Señal'] || '');
+    return { 'Índice': i['Índice'], 'Papel': papel, 'Peso': w, '€ este mes': w * mes * (ex ? 1 + extra : 1), 'Comprar (fondo o ETF)': /^Sin/i.test(fondo) ? i['ETF que lo sigue (vivo)'] + ' (ETF)' : fondo, 'Comisión': isNum(i['Comisión fondo']) ? i['Comisión fondo'] : etf['Comisión (TER)'], 'Señal': i['Señal'] };
+  };
+  const n0 = byName(nucleo);
+  const compra = n0 ? [fila(n0, 'Núcleo (fijo)', wN), ...sats.map((s, k) => fila(s, `Satélite ${k + 1} · ` + (isNum(s['Desde máx. 52 sem.']) ? 'cae ' + nf1.format(-s['Desde máx. 52 sem.'] * 100) + ' % desde máx.' : 'sin dato'), (1 - wN) / 3))] : M0.compra;
+  const liv = indices.filter(i => i.__live), hoyV = liv.map(i => i['Hoy']).filter(isNum), y = liv.filter(i => isNum(i['2026 (€)'])), dd = liv.filter(i => isNum(i['Desde máx. 52 sem.']));
+  const best = y.slice().sort((a, b) => b['2026 (€)'] - a['2026 (€)']), worst = dd.slice().sort((a, b) => a['Desde máx. 52 sem.'] - b['Desde máx. 52 sem.']);
+  const total = compra.reduce((a, c) => a + (c['€ este mes'] || 0), 0), extras = compra.filter(c => /extra/i.test(c['Señal'] || '')).map(c => c['Índice']);
+  const dia = isNum(pf.diaCompra) ? pf.diaCompra : 5, hoy = new Date(), prox = hoy.getDate() <= dia ? new Date(hoy.getFullYear(), hoy.getMonth(), dia) : new Date(hoy.getFullYear(), hoy.getMonth() + 1, dia);
+  const fd = `${prox.getDate()}/${prox.getMonth() + 1}`;
+  const kpis = [
+    { l: 'Mercados hoy', v: hoyV.length ? hoyV.reduce((a, b) => a + b, 0) / hoyV.length : null, s: `media de ${hoyV.length} índices · en vivo`, t: 'pct' },
+    { l: 'Mejor índice 2026', v: best[0] && best[0]['2026 (€)'], s: best[0] && best[0]['Índice'], t: 'pct' },
+    { l: 'Peor índice 2026', v: best.length ? best[best.length - 1]['2026 (€)'] : null, s: best.length ? best[best.length - 1]['Índice'] : '', t: 'pct' },
+    { l: 'Más caída desde máximo', v: worst[0] && worst[0]['Desde máx. 52 sem.'], s: worst[0] && worst[0]['Índice'], t: 'pct' },
+    { l: 'Índices en compra extra', v: liv.filter(i => /extra/i.test(i['Señal'] || '')).length, s: `de ${dd.length} en vivo`, t: 'n' },
+    { l: 'Aportación este mes', v: total, s: 'próxima compra: ' + fd, t: 'eur' },
+  ];
+  const msg = `👉 Este mes: compra ${nf0.format(total)} € el día ${fd} en los fondos de la tabla. ` + (extras.length ? `Señal de compra extra en: ${extras.join(', ')}.` : 'Ningún índice de tu cartera está en zona de compra extra: sigue el plan.');
+  return { ...M0, indices, etfs, compra, kpis, msg, estado: `Índices en vivo: ${dd.length} de ${indices.length} con precio y máximo de 52 semanas`, live: true };
+}
+
+// Diagnóstico de tus acciones (mismos 12 chequeos y límites que la hoja)
+function diagLive() {
+  const G0 = DATA.diag; if (!V.live) return G0;
+  const pos = V.pos.filter(p => p.acc > 0), tot = pos.reduce((a, p) => a + (p.valor || 0), 0) || 1, sg = tk => SEGMAP[tk] || {};
+  const peso = f => pos.filter(f).reduce((a, p) => a + p.valor, 0) / tot;
+  const top = pos.slice().sort((a, b) => b.valor - a.valor)[0] || {}, C = V.C;
+  const plusTot = pos.reduce((a, p) => a + (p.plus || 0), 0), pct0 = x => nf0.format(x * 100) + '%';
+  const TIPOS = ['Redes reguladas', 'Gasistas', 'Inmobiliarias, SOCIMI y REIT', 'Autopistas e infraestructuras'];
+  const fondos = (DATA.pf || {}).fondos || 0;
+  const calc = [
+    [/Mayor posición/i, () => top.valor / tot, () => `${top.emp} pesa el ${pct0(top.valor / tot)} y explica el ${pct0((top.plus || 0) / (plusTot || 1))} de tu plusvalía: sin él ganas un ${pct0((C.valor - top.valor) / (C.coste - top.coste) - 1)}, no un ${pct0(C.plusPct)}. No se vende (acciones de empleado): no compres más por tu cuenta y dilúyelo con aportaciones.`],
+    [/Peso de España/i, () => peso(p => sg(p.tk)['Mercado'] === 'España')],
+    [/no pasan/i, () => pos.filter(p => sg(p.tk)['Calidad OK'] === 'No').length, () => pos.filter(p => sg(p.tk)['Calidad OK'] === 'No').map(p => p.tk).join(', ') + ': no amplíes ninguna. Son el sitio del que sacar dinero si algún día cambias algo.'],
+    [/Descartar/i, () => pos.filter(p => /Descartar/i.test(p.veredicto || '')).length],
+    [/pequeñas/i, () => pos.filter(p => p.coste < 1500).length],
+    [/Número de empresas/i, () => pos.length, () => `Con ${pos.length} empresas y ${nf0.format(tot)} € tienes un «fondo casero» más caro y concentrado que un indexado. Mejor 12-15 posiciones grandes: deja morir las pequeñas sin ampliarlas.`],
+    [/Sensibles a tipos/i, () => peso(p => TIPOS.includes(sg(p.tk)['Sector']))],
+    [/Seguros/i, () => peso(p => sg(p.tk)['Sector'] === 'Seguros')],
+    [/pérdidas/i, () => pos.filter(p => p.plusPct < 0).length, () => pos.filter(p => p.plusPct < 0).map(p => p.tk).join(', ') + '. Normal en los primeros meses: no promedies a la baja salvo que estén «Aptas».'],
+    [/sin Airbus/i, () => C.sinAir.rentTotal, () => `Sin Airbus ganas un ${nf1.format(C.sinAir.rentTotal * 100)} % frente al ${nf1.format(C.rentTotal * 100)} % con él: la mayor parte del resultado depende de una sola empresa.`, true],
+    [/indexados/i, () => fondos / ((V.P.acciones || 0) + fondos), null, true],
+  ];
+  const items = G0.items.map(it => {
+    const c = calc.find(([re]) => re.test(it.chk)); if (!c || !isNum(it.lim)) return it;
+    const hoy = c[1](), lim = it.lim, inv = c[3];
+    const estado = !isNum(hoy) ? it.estado : inv ? (hoy < lim * 0.5 ? 'Grave' : hoy < lim ? 'Aviso' : 'OK') : (hoy > lim * 1.5 ? 'Grave' : hoy > lim ? 'Aviso' : 'OK');
+    return { ...it, hoy, estado, que: c[2] ? c[2]() : it.que };
+  });
+  const n = s => items.filter(i => i.estado === s).length;
+  return { ...G0, items, cuenta: `Se recalcula en vivo con tus posiciones y Seguimiento. ${n('Grave')} problemas graves, ${n('Aviso')} avisos y ${n('OK')} en orden.` };
+}
+
+// Objetivos (bloques 1-3 se miden con los datos de hoy; bloque 4 con la Proyección recalculada)
+function objLive() {
+  const O0 = DATA.obj; if (!V.live) return O0;
+  const pf = DATA.pf || {}, fondos = pf.fondos || 0, totBolsa = (V.T.valor || 0), pos = V.pos.filter(p => p.acc > 0), sumAcc = pos.reduce((a, p) => a + (p.valor || 0), 0), sg = tk => SEGMAP[tk] || {};
+  const rep = (DATA.planf && DATA.planf.reparto || []).find(r => /^Total/i.test(r.l));
+  const ritmo = ((rep && rep.mes) || 0) + (pf.liqMes || 0);
+  const falta = (x, que) => x <= 0 ? '✔ Nada que hacer' : `Faltan ${nf0.format(x)} € de ${que} (≈${x < ritmo ? 'menos de 1 mes' : nf0.format(x / (ritmo || 1)) + ' meses'} a tu ritmo actual)`;
+  const maxPos = Math.max(...pos.map(p => p.valor)), topEmp = (pos.find(p => p.valor === maxPos) || {}).emp;
+  const sect = {}; pos.forEach(p => sect[p.sector] = (sect[p.sector] || 0) + p.valor); const maxSec = Math.max(...Object.values(sect)) / sumAcc;
+  const esp = pos.filter(p => sg(p.tk)['Mercado'] === 'España').reduce((a, p) => a + p.valor, 0);
+  const P = proyLive(), A = P.anual, gasto = pf.gastoMes || 0, inf = (DATA.proyIn || {}).C9 || 0.025;
+  const estado = (hoy, obj, regla) => !isNum(hoy) ? '— sin datos aún' : regla === '≥' ? (hoy >= obj ? '✔ OK' : hoy >= obj * 0.75 ? '● Vigilar' : '✖ Mal') : (hoy <= obj ? '✔ OK' : hoy <= obj * 1.25 ? '● Vigilar' : '✖ Mal');
+  const hito = (hoy, meta, test) => { if (isNum(hoy) && hoy >= meta) return ['✔ Conseguido', 'Ya']; const k = A.findIndex(test); return k < 0 ? ['Más allá de 50 años', ''] : ['◷ ' + A[k].anio, A[k].edad + ' años']; };
+  const bloques = O0.bloques.map(b => ({ ...b, items: b.items.map(it => {
+    const m = it.met, o = it.obj; let hoy = it.hoy, como = it.como;
+    if (b.hito) {
+      if (/Dividendos netos cubren/i.test(m)) { const [e, a] = hito(hoy, o, (r, y) => r.div / (gasto * 12 * Math.pow(1 + inf, y)) >= o); return { ...it, estado: e, como: a }; }
+      if (/Patrimonio de 1 millón/i.test(m)) { hoy = V.P.patrimonio; const [e, a] = hito(hoy, o, r => r.patHoy >= o); return { ...it, hoy, estado: e, como: a }; }
+      if (/Renta sostenible/i.test(m)) { hoy = A[0] ? P.renta0 : hoy; const [e, a] = hito(hoy, o, r => r.renta >= o); return { ...it, hoy, estado: e, como: a }; }
+      return it;
+    }
+    if (/fondos\/ETFs en tu inversión/i.test(m)) { hoy = fondos / (totBolsa || 1); como = falta((o * totBolsa - fondos) / (1 - o), 'aportaciones a fondos'); }
+    else if (/mayor posición/i.test(m)) { hoy = maxPos / (totBolsa || 1); como = falta(maxPos / o - totBolsa, 'compras en otras empresas o fondos'); }
+    else if (/mayor sector/i.test(m)) { hoy = maxSec; como = falta(maxSec * sumAcc / o - sumAcc, 'acciones de otros sectores'); }
+    else if (/Peso de España/i.test(m)) { hoy = esp / (totBolsa || 1); como = falta(esp / o - totBolsa, 'compras fuera de España (fondos u otras empresas)'); }
+    else if (/Número de empresas/i.test(m)) { hoy = pos.length; como = hoy >= o ? '✔ Nada que hacer' : `Añade ${o - hoy} empresa(s) nueva(s) de la tabla de candidatas`; }
+    else if (/Patrimonio \/ ingresos/i.test(m)) { hoy = V.P.patrimonio / ((pf.neto || 0) * 12 + (pf.bonus || 0)); }
+    else return it;
+    return { ...it, hoy, como, estado: estado(hoy, o, it.regla) };
+  }) }));
+  return { ...O0, bloques };
+}
+
+// Proyección: la misma simulación mes a mes (600 meses) que la hoja, empezando con el valor de hoy de tus acciones
+function simProy(c) {
+  const eom = (base, k) => new Date(base.getFullYear(), base.getMonth() + k + 1, 0);
+  const birth = sd(c.K5), age = d => { const b = new Date(birth.getUTCFullYear(), birth.getUTCMonth(), birth.getUTCDate()); let a = d.getFullYear() - b.getFullYear(); if (d.getMonth() < b.getMonth() || (d.getMonth() === b.getMonth() && d.getDate() < b.getDate())) a--; return a; };
+  const k6 = sd(c.K6), base = new Date(k6.getUTCFullYear(), k6.getUTCMonth(), 1), casa = sd(c.G8), casaD = new Date(casa.getUTCFullYear(), casa.getUTCMonth(), casa.getUTCDate());
+  let J = c.K8 || 0, K = c.K7 || 0, L = c.C14 || 0, Mq = c.G12 || 0, Pq = 0;
+  const N0 = J + K + L, rows = [{ n: 0, B: eom(base, -1), C: age(eom(base, -1)), J, K, L, M: Mq, N: N0, O: N0 + Mq + (c.G14 || 0), Q: N0 + Mq + (c.G14 || 0), R: N0 * c.C12 / 12, S: 0, F: 0, G: 0, H: 0 }];
+  for (let n = 1; n <= 600; n++) {
+    const B = eom(base, n - 1), C = age(B), D = C >= c.C11 ? 'Jubilado' : B >= casaD ? 'Con casa' : 'Antes de la casa', y = Math.floor((n - 1) / 12), jub = D === 'Jubilado';
+    const ing = (c.G5 + c.G7 / 12) * Math.pow(1 + c.C10, y), gas = (c.G6 + (C >= c.K14 && C < c.K16 ? c.K15 : 0)) * Math.pow(1 + c.C9, y);
+    const viv = D === 'Con casa' ? c.K12 + c.K13 * Math.pow(1 + c.C9, y) : c.K11 * Math.pow(1 + c.C9, y) + (c.G9 || 0);
+    const E = jub ? 0 : Math.max(0, ing - gas - viv);
+    const F = E * c.G10 - Math.min(c.G11 || 0, E * 12 * c.G10) / 12, Gq = E * (1 - c.G10), H = B.getMonth() !== 11 ? 0 : Math.min(c.G11 || 0, E * 12 * c.G10);
+    const I = n <= c.G13 ? Math.min(Mq, c.G12 / Math.max(1, c.G13)) : 0, w = jub ? 1 - c.C12 / 12 : 1;
+    const S = K * c.C15 / 12 * (1 - c.C16);
+    J = J * Math.pow(1 + c.C5, 1 / 12) * w + F + I; K = (K * Math.pow(1 + c.C6, 1 / 12) + S) * w + Gq; L = L * Math.pow(1 + c.C7, 1 / 12) * w + H; Mq = Mq * Math.pow(1 + c.C8, 1 / 12) - I; Pq += F + Gq + H;
+    const N = J + K + L, O = N + Mq + (c.G14 || 0), dfl = Math.pow(1 + c.C9, n / 12);
+    rows.push({ n, B, C, D, E, F, G: Gq, H, S, J, K, L, M: Mq, N, O, P: Pq, Q: O / dfl, R: N * c.C12 / 12 / dfl });
+  }
+  const anual = [];
+  for (let yy = 0; yy < 50; yy++) {
+    const r = rows[1 + 12 * yy]; if (!r) break;
+    const span = yy === 0 ? [rows[1]] : rows.slice(12 * yy - 10, 12 * yy + 2);
+    anual.push({ anio: r.B.getFullYear(), edad: r.C, fase: r.D, aport: span.reduce((a, x) => a + x.F + x.G + x.H, 0), pat: r.O, patHoy: r.Q, renta: r.R, div: span.reduce((a, x) => a + x.S, 0) });
+  }
+  const jubRow = rows.find(r => r.n > 0 && r.C === c.C11), indep = rows.find(r => r.n > 0 && r.R >= c.C13);
+  return { rows, anual, en10: rows[120], en20: rows[240], jub: jubRow, indep, renta0: rows[0].R };
+}
+let PROY_CACHE = null;
+function proyLive() {
+  const c0 = DATA.proyIn; if (!c0 || !isNum(c0.K5)) return { hitos: (DATA.proy || {}).hitos || [], anual: (DATA.proy || {}).anual || [], renta0: null };
+  // Sin plan de pensiones: su límite y su saldo se ponen a 0 (el dinero va a los fondos indexados)
+  const dia = (DATA.pf || {}).diaCompra || 5, hoy = new Date(), nb = hoy.getDate() <= dia ? new Date(hoy.getFullYear(), hoy.getMonth(), dia) : new Date(hoy.getFullYear(), hoy.getMonth() + 1, dia);
+  const k6 = Date.UTC(nb.getFullYear(), nb.getMonth() + 1, 0) / 86400000 + 25569;
+  const c = { ...c0, G11: 0, C14: 0, K6: k6, K7: V.live ? V.C.valor : c0.K7 };
+  const key = JSON.stringify([c.K6, c.K7, c.K8]); if (PROY_CACHE && PROY_CACHE.key === key) return PROY_CACHE.v;
+  const s = simProy(c), eurN = x => nf0.format(x) + ' €';
+  const v = { anual: s.anual, renta0: s.renta0, hitos: [
+    { l: 'En 10 años', v: s.en10 && s.en10.Q, s: s.en10 ? `patrimonio (€ de hoy) · edad ${s.en10.C}` : '' },
+    { l: 'En 20 años', v: s.en20 && s.en20.Q, s: s.en20 ? `patrimonio (€ de hoy) · edad ${s.en20.C}` : '' },
+    { l: 'Al jubilarte', v: s.jub ? s.jub.Q : null, s: s.jub ? `a los ${c.C11} años · renta ${eurN(s.jub.R)}/mes` : '' },
+    { l: 'Independencia financiera', v: s.indep ? s.indep.C : null, s: `renta ≥ ${eurN(c.C13)}/mes de gasto` } ] };
+  PROY_CACHE = { key, v }; return v;
+}
+function liveSymbols() {
+  const s = new Set(['EURUSD=X', 'GBPEUR=X', 'EUNL.DE']);
+  DATA.pos.forEach(p => s.add(symbolFor(p.tk))); (DATA.seg || []).forEach(x => s.add(symbolFor(x['Ticker'])));
+  (DATA.mk.indices || []).forEach(i => { const y = idxSym(i); if (y) s.add(y); }); (DATA.mk.etfs || []).forEach(e => { const y = etfSym(e['ETF']); if (y) s.add(y); }); MARKETS.forEach(m => s.add(m[0]));
+  return [...s];
+}
+function fxEur(cur) { if (!cur || cur === 'EUR') return 1; const u = LIVE['EURUSD=X'], g = LIVE['GBPEUR=X']; if (cur === 'USD') return u && u.p ? 1 / u.p : null; if (cur === 'GBX') return g && g.p ? g.p / 100 : null; if (cur === 'GBP') return g && g.p ? g.p : null; return null; }
+function derive() {
+  if (!DATA) return;
+  BOLSA = {}; (DATA.seg || []).forEach(s => BOLSA[s['Ticker']] = s['Bolsa']);
+  const has = LIVE_AT > 0;
+  const pos = DATA.pos.map(p => {
+    const q = has && LIVE[symbolFor(p.tk)], f = fxEur(p.div);
+    if (!q || !isNum(q.p) || !f || !isNum(p.acc)) return { ...p, live: false };
+    const valor = p.acc * q.p * f, hasPc = isNum(q.pc) && q.pc;
+    return { ...p, precio: q.p, valor, hoy: hasPc ? q.p / q.pc - 1 : p.hoy, hoyE: hasPc ? p.acc * (q.p - q.pc) * f : p.hoyE, plus: valor - p.coste, plusPct: p.coste ? valor / p.coste - 1 : null, rentViva: valor ? p.divAnual / valor : null, rentTotal: p.coste ? (valor - p.coste + (p.cobrado || 0)) / p.coste : null, spark: q.sp, live: true };
+  });
+  const C0 = DATA.cartera, live = pos.some(p => p.live);
+  let C = C0, T = DATA.total, P = DATA.plan;
+  if (live) {
+    const tot = pos.reduce((a, p) => a + (p.valor || 0), 0), hoyE = pos.reduce((a, p) => a + (p.hoyE || 0), 0), dv = tot - (C0.valor || 0);
+    C = { ...C0, valor: tot, plusvalia: tot - C0.coste, plusPct: tot / C0.coste - 1, hoy: hoyE, rentHoy: hoyE / (tot - hoyE), rentTotal: (tot - C0.coste + (C0.divCobrados || 0)) / C0.coste, rentViva: C0.divAnual / tot, sinAir: { ...C0.sinAir } };
+    const air = pos.find(p => p.tk === 'AIR');
+    if (air) { const c = C0.coste - air.coste; C.sinAir.valor = tot - air.valor; C.sinAir.rentTotal = c ? ((tot - air.valor) - c + ((C0.divCobrados || 0) - (air.cobrado || 0))) / c : null; }
+    T = { ...DATA.total, valor: (DATA.total.valor || 0) + dv, ganancia: (DATA.total.ganancia || 0) + dv }; if (T.aportado) T.rent = T.ganancia / T.aportado;
+    P = { ...DATA.plan, acciones: (DATA.plan.acciones || 0) + dv, patrimonio: (DATA.plan.patrimonio || 0) + dv };
+  }
+  // Mismas reglas que el Excel (Instrucciones › Reglas), con el precio en vivo:
+  //  Veredicto: «Apta» si Calidad OK y precio ≤ entrada aceptable; «Descartar» se mantiene; el resto «Esperar».
+  //  Señal: Zona atractiva ≤ entrada atractiva · Zona aceptable ≤ entrada aceptable · Cerca (hasta el umbral) · Por encima.
+  const cerca = isNum(DATA.cerca) ? DATA.cerca : 0.1;
+  const seg = (DATA.seg || []).map(s => {
+    const q = has && LIVE[symbolFor(s['Ticker'])]; if (!q || !isNum(q.p)) return s;
+    const e = s['Entrada aceptable'], atr = s['Entrada atractiva'], old = s['Precio vivo'], v0 = s['Veredicto vivo'];
+    const o = { ...s, 'Precio vivo': q.p, 'Cambio hoy': isNum(q.pc) && q.pc ? q.p / q.pc - 1 : s['Cambio hoy'], 'Distancia a entrada': isNum(e) && e ? q.p / e - 1 : s['Distancia a entrada'], 'Rentab. viva': isNum(s['Rentab. viva']) && isNum(old) ? s['Rentab. viva'] * old / q.p : s['Rentab. viva'], __live: true, __sp: q.sp };
+    if (isNum(e) && e > 0) {
+      if (!/Descartar/i.test(v0 || '')) o['Veredicto vivo'] = s['Calidad OK'] === 'Sí' && q.p <= e ? 'Apta' : 'Esperar';
+      o['Señal de precio'] = isNum(atr) && q.p <= atr ? 'Zona atractiva' : q.p <= e ? 'Zona aceptable' : q.p <= e * (1 + cerca) ? 'Cerca' : 'Por encima';
+    }
+    return o;
+  });
+  SEGMAP = {}; seg.forEach(s => SEGMAP[s['Ticker']] = s);
+  pos.forEach(p => { const s = SEGMAP[p.tk]; if (s && s.__live) p.veredicto = s['Veredicto vivo']; });
+  V = { pos, C, T, P, seg, live };
+}
+async function refreshLive() {
+  if (!CONN.worker || !CONN.key || !DATA) return;
+  try { LIVE = await api('/api/quotes?s=' + encodeURIComponent(liveSymbols().join(','))); LIVE_AT = Date.now(); LIVE_ERR = ''; await Promise.all([loadDaily(), loadMeta52()]); PROY_CACHE = null; derive(); softRender(); }
+  catch (e) { LIVE_ERR = e.message; }
+  liveLabel();
+}
+function startLive() {
+  clearInterval(LIVE_T);
+  if (!CONN.worker || !CONN.key) { LIVE = {}; LIVE_AT = 0; if (DATA) derive(); liveLabel(); return; }
+  refreshLive(); LIVE_T = setInterval(() => { if (document.visibilityState === 'visible') refreshLive(); }, 60000);
+}
+function liveLabel() {
+  const el = document.getElementById('livePill');
+  if (!CONN.worker) { el.classList.add('hidden'); return; }
+  el.className = 'sync ' + (LIVE_ERR ? 'warn' : LIVE_AT ? 'live' : '');
+  document.getElementById('liveTxt').textContent = LIVE_ERR ? 'Precios: ' + LIVE_ERR : LIVE_AT ? 'Precios en vivo · ' + new Date(LIVE_AT).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : 'Conectando precios…';
+}
+function softRender() { const a = document.activeElement; if (a && (a.tagName === 'SELECT' || (a.tagName === 'INPUT' && a.type !== 'search'))) return; if (DATA) render(); }
+const liveDot = on => on ? '<span class="dot" style="background:var(--good);margin-left:6px;vertical-align:1px" title="En vivo"></span>' : '';
+function marketsStrip(n = MARKETS.length) {
+  if (!LIVE_AT) return '';
+  const items = MARKETS.slice(0, n).map(([s, l]) => { const q = LIVE[s]; if (!q || !isNum(q.p)) return ''; const ch = isNum(q.pc) && q.pc ? q.p / q.pc - 1 : null; const d = q.p >= 1000 ? 0 : q.p >= 10 ? 2 : 4;
+    return `<div class="mkt"><div class="small" style="white-space:nowrap">${l}</div><div style="font-weight:650;font-variant-numeric:tabular-nums">${NF(d, d).format(q.p)}</div><div style="display:flex;align-items:center;gap:6px;justify-content:space-between"><span class="${cls(ch)}" style="font-size:12px;font-weight:600">${pctS(ch, 2)}</span>${spark(q.sp || [], 46, 18)}</div></div>`; }).join('');
+  return `<div class="card mkts">${items}</div>`;
+}
+
+// Fase 3 · Alertas al instante (push desde el servidor)
+const u8ToB64u = u8 => btoa(String.fromCharCode(...new Uint8Array(u8))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const b64uToU8 = s => { const b = atob((s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+async function enablePush() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) throw new Error('Este navegador no admite alertas push. Usa Chrome con la app instalada.');
+  if (Notification.permission !== 'granted') { const p = await Notification.requestPermission(); if (p !== 'granted') throw new Error('No has dado permiso de notificaciones.'); }
+  const reg = await navigator.serviceWorker.ready, { key } = await api('/api/push/key');
+  let sub = await reg.pushManager.getSubscription();
+  if (sub && sub.options && sub.options.applicationServerKey && u8ToB64u(sub.options.applicationServerKey) !== key) { await sub.unsubscribe(); sub = null; }
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToU8(key) });
+  await api('/api/push/subscribe', { method: 'POST', body: JSON.stringify(sub.toJSON()) });
+  await saveConn(); await idb.set('serverPush', true); await idb.set('pushSince', Date.now());
+  await postState(true);
+}
+let STATE_AT = 0, STATE_MOD = null;
+async function postState(force) {
+  if (!CONN.worker || !CONN.key || !DATA) return;
+  if (!force && Date.now() - STATE_AT < 6 * 3600000 && STATE_MOD === (META && META.mod)) return;
+  const held = new Set(DATA.pos.map(p => p.tk));
+  const positions = DATA.pos.map(p => ({ tk: p.tk, sym: symbolFor(p.tk), emp: p.emp, acc: p.acc, cur: p.div, coste: p.coste }));
+  const watch = (DATA.seg || []).filter(s => isNum(s['Entrada aceptable']) && s['Calidad OK'] === 'Sí').sort((a, b) => (b['Puntos de compra'] ?? -99) - (a['Puntos de compra'] ?? -99)).slice(0, 30)
+    .map(s => ({ tk: s['Ticker'], sym: symbolFor(s['Ticker']), emp: s['Empresa'], entrada: s['Entrada aceptable'], cur: CUR[s['Divisa']] || s['Divisa'], rentab: s['Rentab. viva'], enCartera: held.has(s['Ticker']) }));
+  const excl = DATA.cartera.excl || [], div = DATA.cartera.divCobrados || 0;
+  const divSin = div - DATA.pos.filter(p => excl.includes(p.tk)).reduce((a, p) => a + (p.cobrado || 0), 0);
+  try { await api('/api/state', { method: 'POST', body: JSON.stringify({ positions, watch, reminders: genReminders(DATA), moveAlert: CONN.moveAlert || 0.04, portfolioAlert: 0.02, excl, divCobrados: div, divCobradosSin: divSin, resumenDiario: CONN.daily !== false }) }); STATE_AT = Date.now(); STATE_MOD = META && META.mod; } catch (e) { console.warn('estado', e); }
+}
+
+/* ================= evolución: cierres del Excel + cierres diarios que guarda el servidor ================= */
+let DAILY = [], DAILY_AT = 0;
+async function loadDaily(force) {
+  if (!CONN.worker || !CONN.key || (!force && Date.now() - DAILY_AT < 3600000)) return;
+  try { const d = await api('/api/daily'); if (Array.isArray(d)) { DAILY = d; DAILY_AT = Date.now(); } } catch (e) { console.warn('diario', e); }
+}
+function evoMerged() {
+  const E = (DATA.evo || []).map(e => ({ ...e })), last = E[E.length - 1], prev = E[E.length - 2];
+  const toSerial = t => Math.floor(t / 86400000) + 25569, today = toSerial(Date.now());
+  if (last) {
+    // el mes en curso del Excel puede estar viejo: se pone al día con el último cierre del servidor o con el precio en vivo
+    const inMonth = DAILY.filter(p => { const f = toSerial(p.t); return f <= last.f && (!prev || f > prev.f); });
+    if (V.live && last.f >= today - 1) { const dv = V.C.valor - (DATA.cartera.valor || 0); last.acc = (last.acc ?? last.valor) + dv; last.valor += dv; }
+    else if (inMonth.length) { const p = inMonth[inMonth.length - 1], dv = p.valor - (last.acc ?? last.valor); last.acc = p.valor; last.valor += dv; }
+  }
+  const lastF = last ? last.f : 0;
+  for (const p of DAILY) {
+    const f = toSerial(p.t); if (f <= lastF) continue;
+    E.push({ f, valor: p.valor, acc: p.valor, invertido: p.coste, invAcc: p.coste, div: p.div || 0, rent: p.coste ? (p.valor - p.coste + (p.div || 0)) / p.coste : null, daily: true });
+  }
+  return E;
+}
+const evoLabel = e => e.daily ? (() => { const d = sd(e.f); return d.getUTCDate() + ' ' + MES[d.getUTCMonth()].toLowerCase(); })() : fmtMonth(e.f);
+
+/* ================= rentabilidad: TIR y comparación con el MSCI World ================= */
+function cashflows() {
+  const fl = [];
+  for (const o of DATA.ops || []) if (isNum(o.eur)) fl.push({ t: +localDay(o.f), v: /venta/i.test(o.tipo || '') ? o.eur : -o.eur });
+  for (const c of DATA.cobros || []) if (isNum(c.neto)) fl.push({ t: +localDay(c.f), v: c.neto });
+  return fl.sort((a, b) => a.t - b.t);
+}
+function xirr(fl) {
+  if (fl.length < 2) return null; const t0 = fl[0].t; let r = 0.1;
+  for (let i = 0; i < 200; i++) {
+    let f = 0, df = 0;
+    for (const c of fl) { const y = (c.t - t0) / 31557600000, d = Math.pow(1 + r, y); f += c.v / d; df -= y * c.v / (d * (1 + r)); }
+    if (!df) return null; const nr = r - f / df; if (!isFinite(nr)) return null;
+    if (Math.abs(nr - r) < 1e-9) return nr; r = Math.max(-0.99, nr);
+  }
+  return r;
+}
+function perf() {
+  const fl = cashflows(); if (!fl.length || !isNum(V.C.valor)) return null;
+  const tir = xirr([...fl, { t: Date.now(), v: V.C.valor }]);
+  return { tir, years: (Date.now() - fl[0].t) / 31557600000, start: fl[0].t };
+}
+let BENCH = null, BENCH_LOADING = false;
+async function loadBench() {
+  if (BENCH || BENCH_LOADING || !CONN.worker || !CONN.key) return; BENCH_LOADING = true;
+  try { const h = await api('/api/history?s=EUNL.DE&range=5y'); if (h.pts && h.pts.length) { BENCH = h; if (UI.tab === 'resumen') softRender(); } } catch (e) { console.warn('índice', e); }
+  BENCH_LOADING = false;
+}
+function priceAt(pts, t) { if (t <= pts[0][0]) return pts[0][1]; let lo = 0, hi = pts.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (pts[m][0] <= t + 43200000) lo = m; else hi = m - 1; } return pts[lo][1]; }
+function benchUnitsAt(t) { const pts = BENCH.pts; let u = 0; for (const o of DATA.ops || []) { if (!isNum(o.eur)) continue; const to = +localDay(o.f); if (to > t) continue; const p = priceAt(pts, to); u += /venta/i.test(o.tipo || '') ? -o.eur / p : o.eur / p; } return u; }
+function benchmark() {
+  if (!BENCH || !(DATA.ops || []).length) return null;
+  const pts = BENCH.pts, now = Date.now(), last = (LIVE['EUNL.DE'] && LIVE['EUNL.DE'].p) || pts[pts.length - 1][1];
+  const val = benchUnitsAt(now) * last;
+  const series = evoMerged().map(e => { const t = +localDay(e.f); return benchUnitsAt(t) * priceAt(pts, t); });
+  return { val, series };
+}
 
 /* ================= charts ================= */
 const tip = document.getElementById('tip');
@@ -648,19 +1089,20 @@ const ICONS = {
   comprar: '<circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6"/>',
   buscador: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>',
   dividendos: '<path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
-  salud: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+  plan: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
 };
-const SHORT = { resumen: 'Inicio', cartera: 'Cartera', mercados: 'Mercados', comprar: 'Comprar', buscador: 'Buscar', dividendos: 'Dividen.', salud: 'Salud' };
-const TABS = [['resumen', 'Resumen'], ['cartera', 'Mi cartera'], ['mercados', 'Mercados'], ['comprar', 'Qué comprar'], ['buscador', 'Buscador'], ['dividendos', 'Dividendos'], ['salud', 'Salud']];
+const SHORT = { resumen: 'Inicio', cartera: 'Cartera', mercados: 'Mercados', comprar: 'Comprar', buscador: 'Buscar', dividendos: 'Dividen.', plan: 'Plan' };
+const TABS = [['resumen', 'Resumen'], ['cartera', 'Mi cartera'], ['mercados', 'Mercados'], ['comprar', 'Qué comprar'], ['buscador', 'Buscador'], ['dividendos', 'Dividendos'], ['plan', 'Plan']];
 
 function viewResumen() {
-  const P = DATA.plan, T = DATA.total, C = DATA.cartera;
+  const P = V.P, T = V.T, C = V.C;
   const comp = [{ k: 'Liquidez', v: P.liquidez, c: '--s1' }, { k: 'Acciones', v: P.acciones, c: '--s2' }, { k: 'Fondos indexados', v: P.fondos, c: '--s3' }, { k: 'Alternativo', v: P.alternativo, c: '--s4' }];
   const sum = comp.reduce((a, b) => a + (b.v || 0), 0) || 1;
-  const movers = [...DATA.pos].filter(p => isNum(p.hoy)).sort((a, b) => b.hoy - a.hoy);
+  const movers = [...V.pos].filter(p => isNum(p.hoy)).sort((a, b) => b.hoy - a.hoy);
   const mv = [...movers.slice(0, 3), ...movers.slice(-3).reverse()].filter((v, i, a) => a.indexOf(v) === i);
-  const mk = DATA.mk.kpis[0];
+  const MKL = mkLive(), mk = MKL.kpis[0];
   return `
+  ${LIVE_AT ? marketsStrip(6).replace('class="card mkts"', 'class="card mkts" style="margin-bottom:16px"') : ''}
   <div class="grid g3">
     <div class="card hero span2">
       <div class="chead" style="margin-bottom:6px"><div><div class="kpi"><div class="l">Patrimonio total</div></div><div class="v">${eur(P.patrimonio ?? T.patrimonio)}</div></div>
@@ -669,12 +1111,12 @@ function viewResumen() {
       <div class="legend">${comp.map(c => `<span><i style="background:var(${c.c})"></i>${c.k}<b>${eur(c.v)}</b> · ${pct((c.v || 0) / sum, 0)}</span>`).join('')}</div>
     </div>
     <div class="card kpi"><div class="l">Mercados hoy</div><div class="v ${cls(mk.v)}">${pctS(mk.v, 2)}</div><div class="f">${esc(mk.s || '')}</div>
-      <div class="callout mt" style="font-size:12.5px">${esc(clean(DATA.mk.msg || ''))}</div></div>
+      <div class="callout mt" style="font-size:12.5px">${esc(clean(MKL.msg || ''))}</div></div>
   </div>
   <div class="grid g4 mt">
     ${kpi('Invertido en bolsa', eur(T.valor), 'aportado ' + eur(T.aportado))}
     ${kpi('Ganancia total', `<span class="${cls(T.ganancia)}">${eurS(T.ganancia)}</span>`, delta(T.rent) + ' con dividendos')}
-    ${kpi('Tu cartera hoy', `<span class="${cls(C.hoy)}">${eurS(C.hoy)}</span>`, delta(C.rentHoy, 2) + ' en el día')}
+    ${kpi('Tu cartera hoy' + liveDot(V.live), `<span class="${cls(C.hoy)}">${eurS(C.hoy)}</span>`, delta(C.rentHoy, 2) + ' en el día')}
     ${kpi('Dividendos al año (est.)', eur(C.divAnual), pct(C.rentCoste, 2) + ' sobre lo pagado')}
   </div>
   <div class="grid g3 mt">
@@ -684,9 +1126,10 @@ function viewResumen() {
       <div class="chart" id="evoChart"></div>
     </div>
     <div class="card"><div class="chead"><div><h2>Lo que más se mueve hoy</h2><div class="sub">De tu cartera</div></div></div>
-      <ul class="list">${mv.map(p => `<li class="click" data-fic="${esc(p.tk)}" style="cursor:pointer;align-items:center">${logo(p.tk, p.emp, 'sm')}<div class="body"><div class="ttl">${esc(p.emp)}</div></div><div class="val"><b class="${cls(p.hoy)}">${pctS(p.hoy, 2)}</b><br>${eurS(p.hoyE, 2)}</div></li>`).join('')}</ul>
+      <ul class="list">${mv.map(p => `<li class="click" data-fic="${esc(p.tk)}" style="cursor:pointer;align-items:center">${logo(p.tk, p.emp, 'sm')}<div class="body"><div class="ttl" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.emp)}</div>${p.spark ? spark(p.spark, 64, 16) : ''}</div><div class="val"><b class="${cls(p.hoy)}">${pctS(p.hoy, 2)}</b><br>${eurS(p.hoyE, 2)}</div></li>`).join('')}</ul>
     </div>
   </div>
+  ${perfCard()}
   <div class="grid g2 mt">
     <div class="card"><div class="chead"><div><h2>Lo próximo</h2><div class="sub">Por orden de prioridad</div></div><button class="btn" data-go="comprar">Ver todo</button></div>
       <ul class="list">${DATA.prox.pasos.slice(0, 4).map(p => `<li><span class="ic num">${p.k}</span><div class="body"><div style="font-size:13.5px">${esc(clean(p.t))}</div></div><div class="val">${esc(clean(p.estado))}</div></li>`).join('')}</ul>
@@ -700,26 +1143,53 @@ function viewResumen() {
     </div>
   </div>`;
 }
+function perfCard() {
+  const pf = perf(); if (!pf) return '';
+  const C = V.C, inv = C.coste, tu = (C.valor || 0) + (C.divCobrados || 0) - inv, bm = benchmark();
+  const meses = Math.max(1, Math.round(pf.years * 12));
+  const bmG = bm ? bm.val - inv : null, diff = bm ? tu - bmG : null;
+  return `<div class="grid g3 mt">
+    <div class="card"><div class="chead"><div><h2>Tu rentabilidad</h2><div class="sub">Tus acciones desde ${fmtDate(Math.round(pf.start / 86400000) + 25569)} (${meses} meses)</div></div></div>
+      <div class="kpi"><div class="l">TIR anualizada (la medida profesional)</div><div class="v ${cls(pf.tir)}">${pctS(pf.tir)}</div>
+      <div class="f">${pf.years < 1 ? 'Con menos de un año, el dato anualizado exagera. ' : ''}Tiene en cuenta cuándo pusiste cada euro y los dividendos cobrados.</div></div>
+      <div class="facts mt" style="grid-template-columns:1fr 1fr">
+        <div><div class="l">Tu ganancia</div><div class="v ${cls(tu)}">${eurS(tu)}</div></div>
+        <div><div class="l">En el MSCI World</div><div class="v ${cls(bmG)}">${bm ? eurS(bmG) : '—'}</div></div>
+      </div>
+      ${bm ? `<div class="callout mt ${diff >= 0 ? '' : 'warn'}">${diff >= 0 ? '🏆 Le ganas al índice por <b>' + eur(diff) + '</b>' : 'El índice te gana por <b>' + eur(-diff) + '</b>'}. Comparado con haber comprado el ETF iShares Core MSCI World (EUNL) los mismos días y con las mismas cantidades.</div>` : `<div class="small mt">${CONN.worker ? 'Cargando el histórico del MSCI World…' : 'Conecta el servidor (⚙️) para compararte con el MSCI World.'}</div>`}
+    </div>
+    <div class="card span2"><div class="chead"><div><h2>Tú contra el índice</h2><div class="sub">Valor de tus acciones + dividendos cobrados, frente al mismo dinero invertido en el MSCI World</div></div>
+      <div class="legend"><span><i style="background:var(--s1)"></i>Tu cartera</span>${bm ? '<span><i style="background:var(--s2)"></i>MSCI World</span>' : ''}<span><i style="background:var(--ink-3)"></i>Invertido</span></div></div>
+      <div class="chart" id="benchChart"></div></div>
+  </div>`;
+}
 function afterResumen() {
-  const E = DATA.evo; if (!E.length) return;
-  lineChart(document.getElementById('evoChart'), { labels: E.map(e => fmtMonth(e.f)), series: [{ name: 'Valor', color: '--s1', values: E.map(e => e.valor), area: true }, { name: 'Invertido', color: '--ink-3', values: E.map(e => e.invertido), dash: true }], tipTitle: i => fmtDate(E[i].f), extra: i => `<div style="margin-top:4px">Ganancia: <b class="${cls(E[i].valor - E[i].invertido)}">${eurS(E[i].valor - E[i].invertido)}</b> · ${pctS(E[i].rent)}</div>` });
+  const E = evoMerged(); if (!E.length) return;
+  const bm = benchmark(), bc = document.getElementById('benchChart');
+  if (bc) {
+    const series = [{ name: 'Tu cartera', color: '--s1', values: E.map(e => (e.acc ?? e.valor) + (e.div || 0)) }];
+    if (bm) series.push({ name: 'MSCI World', color: '--s2', values: bm.series });
+    series.push({ name: 'Invertido', color: '--ink-3', values: E.map(e => e.invAcc ?? e.invertido), dash: true });
+    lineChart(bc, { labels: E.map(evoLabel), series, height: 230, tipTitle: i => fmtDate(E[i].f) });
+  }
+  lineChart(document.getElementById('evoChart'), { labels: E.map(evoLabel), series: [{ name: 'Valor', color: '--s1', values: E.map(e => e.valor), area: true }, { name: 'Invertido', color: '--ink-3', values: E.map(e => e.invertido), dash: true }], tipTitle: i => fmtDate(E[i].f), extra: i => `<div style="margin-top:4px">Ganancia: <b class="${cls(E[i].valor - E[i].invertido)}">${eurS(E[i].valor - E[i].invertido)}</b> · ${pctS(E[i].rent)}</div>` });
 }
 
 function viewCartera() {
-  const C = DATA.cartera, pos = [...DATA.pos], S = UI.sort;
+  const C = V.C, pos = [...V.pos], S = UI.sort;
   pos.sort((a, b) => { const x = a[S.k], y = b[S.k]; if (typeof x === 'string' || typeof y === 'string') return S.d * String(x ?? '').localeCompare(String(y ?? '')); return S.d * ((x ?? -1e9) - (y ?? -1e9)); });
-  const maxW = Math.max(...DATA.pos.map(p => p.peso || 0));
+  const maxW = Math.max(...V.pos.map(p => p.peso || 0));
   const sect = [...DATA.sectores].sort((a, b) => b.v - a.v), maxS = Math.max(...sect.map(s => s.p || 0));
-  const win = [...DATA.pos].sort((a, b) => b.plus - a.plus), mx = Math.max(...win.map(w => Math.abs(w.plus)));
+  const win = [...V.pos].sort((a, b) => b.plus - a.plus), mx = Math.max(...win.map(w => Math.abs(w.plus)));
   const th = (k, l, n) => `<th class="sort ${n ? 'n' : ''}" data-k="${k}">${l}${S.k === k ? (S.d < 0 ? ' ↓' : ' ↑') : ''}</th>`;
   return `
   <div class="grid g4">
-    ${kpi('Valor de tus acciones', eur(C.valor), DATA.pos.length + ' empresas')}
+    ${kpi('Valor de tus acciones', eur(C.valor), V.pos.length + ' empresas')}
     ${kpi('Coste', eur(C.coste), 'con comisiones')}
     ${kpi('Plusvalía', `<span class="${cls(C.plusvalia)}">${eurS(C.plusvalia)}</span>`, delta(C.plusPct))}
     ${kpi('Rentabilidad total', `<span class="${cls(C.rentTotal)}">${pctS(C.rentTotal)}</span>`, '+ ' + eur(C.divCobrados) + ' en dividendos')}
   </div>
-  <div class="card flush mt"><div class="chead"><div><h2>Posiciones</h2><div class="sub">Pulsa una empresa para ver su ficha · pulsa una columna para ordenar</div></div></div>
+  <div class="card flush mt"><div class="chead"><div><h2>Posiciones${liveDot(V.live)}</h2><div class="sub">Pulsa una empresa para ver su ficha · pulsa una columna para ordenar</div></div></div>
     <div class="tbl"><table id="posTbl"><thead><tr>
       ${th('emp', 'Empresa')}<th class="n">52 sem.</th>${th('valor', 'Valor', 1)}${th('peso', 'Peso', 1)}${th('plus', 'Plusvalía', 1)}${th('plusPct', '%', 1)}${th('hoy', 'Hoy', 1)}${th('rentCoste', 'Div. s/coste', 1)}<th>Pilares</th>${th('veredicto', 'Veredicto')}
     </tr></thead><tbody>
@@ -750,19 +1220,20 @@ function afterCartera() {
 }
 
 function viewMercados() {
-  const M = DATA.mk;
+  const M = mkLive();
   const fk = (k) => k.t === 'pct' ? `<span class="${cls(k.v)}">${pctS(k.v, k.l && /hoy/i.test(k.l) ? 2 : 1)}</span>` : k.t === 'eur' ? eur(k.v) : nf0.format(k.v ?? 0);
   const idx = M.indices, maxY = Math.max(...idx.map(i => Math.abs(i['2026 (€)'] || 0))), maxD = Math.max(...idx.map(i => Math.abs(i['Desde máx. 52 sem.'] || 0)));
   const tot = M.compra.reduce((a, c) => a + (c['€ este mes'] || 0), 0);
   const cols = ['--s1', '--s2', '--s3', '--s4'];
   return `
+  ${LIVE_AT ? `<div class="chead"><div><h2>Mercados ahora</h2><div class="sub">En vivo · se actualiza cada minuto</div></div></div>${marketsStrip()}<div class="mt"></div>` : `<div class="callout" style="margin-bottom:16px">Conecta el servidor en ⚙️ Conexiones para ver los mercados y los índices en vivo.</div>`}
   <div class="grid g6">${M.kpis.map(k => `<div class="card kpi sm"><div class="l">${esc(k.l)}</div><div class="v">${fk(k)}</div><div class="f">${esc(k.s || '')}</div></div>`).join('')}</div>
   <div class="callout mt">${esc(clean(M.msg || ''))}</div>
   <div class="card flush mt"><div class="chead"><div><h2>Índices</h2><div class="sub">${esc(clean(M.estado || ''))} · rentabilidad en € desde el 31-dic-2025</div></div></div>
     <div class="tbl"><table><thead><tr><th>Índice</th><th class="n">Hoy</th><th>Año 2026</th><th>Desde máx. 52 sem.</th><th>Señal</th><th class="n">Ranking</th><th>Para comprarlo</th></tr></thead><tbody>
     ${idx.map(i => { const y = i['2026 (€)'], d = i['Desde máx. 52 sem.']; return `<tr>
-      <td style="white-space:nowrap"><div class="nm" style="font-weight:600">${esc(i['Índice'])}</div><div class="small">${esc(i['Zona'])}</div></td>
-      <td class="n ${cls(i['Hoy'])}">${pctS(i['Hoy'], 2)}</td>
+      <td style="white-space:nowrap"><div class="nm" style="font-weight:600">${esc(i['Índice'])}${liveDot(i.__live)}</div><div class="small">${esc(i['Zona'])}</div></td>
+      <td class="n ${cls(i['Hoy'])}"><div style="display:flex;gap:8px;align-items:center;justify-content:flex-end">${i.__sp ? spark(i.__sp, 50, 18) : ''}${pctS(i['Hoy'], 2)}</div></td>
       <td style="white-space:nowrap"><span class="wbar" style="width:70px"><span style="width:${Math.abs(y || 0) / maxY * 100}%;background:var(${y >= 0 ? '--up' : '--down'})"></span></span><b class="${cls(y)}" style="font-variant-numeric:tabular-nums">${pctS(y)}</b></td>
       <td style="white-space:nowrap"><span class="wbar" style="width:70px"><span style="width:${Math.abs(d || 0) / maxD * 100}%;background:var(--s2)"></span></span><span style="font-variant-numeric:tabular-nums">${pctS(d)}</span></td>
       <td>${emojiPill(i['Señal'])}</td>
@@ -790,16 +1261,21 @@ function viewMercados() {
 }
 function afterMercados() { document.querySelectorAll('#mkSeg button').forEach(b => b.addEventListener('click', () => { UI.mkTab = b.dataset.v; saveUI(); render(); })); }
 
+function alertaCompra() {
+  if (!V.live) return clean(DATA.panel.alerta || '');
+  const ap = V.seg.filter(s => s.__live && /Apta/i.test(s['Veredicto vivo'] || '')).map(s => s['Empresa']).sort((a, b) => a.localeCompare(b));
+  return ap.length ? `Alerta de compra (precios en vivo) — ${ap.length} empresa${ap.length > 1 ? 's' : ''} con calidad OK por debajo de su entrada: ${ap.join(', ')}` : '';
+}
 function viewComprar() {
   const X = DATA.prox, PK = DATA.panel.kpis;
-  const aptas = DATA.seg.filter(s => /Apta/i.test(s['Veredicto vivo'] || '')).sort((a, b) => (a['Distancia a entrada'] ?? 9) - (b['Distancia a entrada'] ?? 9));
+  const aptas = V.seg.filter(s => /Apta/i.test(s['Veredicto vivo'] || '')).sort((a, b) => (a['Distancia a entrada'] ?? 9) - (b['Distancia a entrada'] ?? 9));
   return `
   <div class="grid g3">
     ${kpi('A invertir cada mes', eur(X.aInvertir), esc(X.aInvTxt))}
     ${kpi('Próxima compra de fondos', isNum(X.fFondos) ? fmtDate(X.fFondos) : '—', esc(X.fFondosTxt))}
     ${kpi('Próxima compra de acciones', isNum(X.fAcc) ? fmtDate(X.fAcc) : '—', esc(X.fAccTxt))}
   </div>
-  ${DATA.panel.alerta ? `<div class="callout warn mt"><span>🔔</span><div>${esc(clean(DATA.panel.alerta))}</div></div>` : ''}
+  ${alertaCompra() ? `<div class="callout row warn mt"><span>🔔</span><div>${esc(alertaCompra())}</div></div>` : ''}
   <div class="grid g6 mt">${PK.map(k => `<div class="card kpi sm"><div class="l">${esc(k.l)}</div><div class="v">${nf0.format(k.v ?? 0)}</div></div>`).join('')}</div>
   <div class="grid g3 mt">
     <div class="card span2"><div class="chead"><div><h2>Qué hacer ahora, por orden</h2></div></div>
@@ -811,22 +1287,22 @@ function viewComprar() {
   </div>
   <div class="card flush mt"><div class="chead"><div><h2>Candidatas para tu próxima compra de acciones</h2><div class="sub">Ordenadas por puntos de compra (rentabilidad a 5 años, calidad y distancia a la entrada)</div></div></div>
     <div class="tbl"><table><thead><tr><th>Empresa</th><th>Mercado</th><th class="n">Precio</th><th class="n">Entrada</th><th class="n">Distancia</th><th class="n">Rentab.</th><th class="n">Puntos</th><th>Qué hacer</th></tr></thead><tbody>
-    ${X.cand.map(c => { const s = SEGMAP[c.tk] || {}; return `<tr class="click" data-fic="${esc(c.tk)}"><td>${coCell(c.tk, c.emp, esc(c.tk) + ' · ' + esc(c.sector))}</td><td>${esc(c.mercado)}</td><td class="n">${price(c.precio, s['Divisa'])}</td><td class="n">${price(c.entrada, s['Divisa'])}</td>
+    ${X.cand.map(c0 => { const s = SEGMAP[c0.tk] || {}, c = !s.__live ? c0 : { ...c0, precio: s['Precio vivo'], dist: s['Distancia a entrada'], rent: s['Rentab. viva'], que: s['Distancia a entrada'] <= 0 ? 'Comprar (en precio)' : 'Esperar: le falta ' + pct(s['Distancia a entrada'], 0) }; return `<tr class="click" data-fic="${esc(c.tk)}"><td>${coCell(c.tk, c.emp, esc(c.tk) + ' · ' + esc(c.sector))}</td><td>${esc(c.mercado)}</td><td class="n">${price(c.precio, s['Divisa'])}</td><td class="n">${price(c.entrada, s['Divisa'])}</td>
       <td class="n"><span class="${c.dist <= 0 ? 'up' : ''}" style="font-weight:600">${pctS(c.dist)}</span></td><td class="n">${pct(c.rent)}</td><td class="n"><b>${num(c.puntos, 1)}</b></td><td>${verdictPill(c.que)}</td></tr>`; }).join('')}
     </tbody></table></div>
   </div>
   <div class="card mt"><div class="chead"><div><h2>Calendario de aportaciones · 12 meses</h2><div class="sub">Pasa el ratón por cada mes para ver qué toca</div></div>
-    <div class="legend"><span><i style="background:var(--s1)"></i>Fondos</span><span><i style="background:var(--s2)"></i>Acciones</span><span><i style="background:var(--s3)"></i>Pensión</span><span><i style="background:var(--s4)"></i>Liquidez</span></div></div>
+    <div class="legend"><span><i style="background:var(--s1)"></i>Fondos</span><span><i style="background:var(--s2)"></i>Acciones</span><span><i style="background:var(--s4)"></i>Liquidez</span></div></div>
     <div class="chart" id="calChart"></div>
   </div>`;
 }
 function afterComprar() {
   const c = DATA.prox.cal; if (!c.length) return;
-  barChart(document.getElementById('calChart'), { labels: c.map(r => fmtMonth(r.f)), stacked: true, series: [{ name: 'Fondos', color: '--s1', values: c.map(r => r.fondos) }, { name: 'Acciones', color: '--s2', values: c.map(r => r.acc) }, { name: 'Pensión', color: '--s3', values: c.map(r => r.pension) }, { name: 'Liquidez', color: '--s4', values: c.map(r => r.liq) }], tipExtra: i => `<div style="margin-top:4px">Total: <b>${eur(c[i].total)}</b></div><div class="small" style="white-space:normal;max-width:260px">${esc(c[i].que)}</div>` });
+  barChart(document.getElementById('calChart'), { labels: c.map(r => fmtMonth(r.f)), stacked: true, series: [{ name: 'Fondos', color: '--s1', values: c.map(r => r.fondos) }, { name: 'Acciones', color: '--s2', values: c.map(r => r.acc) }, { name: 'Liquidez', color: '--s4', values: c.map(r => r.liq) }], tipExtra: i => `<div style="margin-top:4px">Total: <b>${eur(c[i].total)}</b></div><div class="small" style="white-space:normal;max-width:260px">${esc(c[i].que)}</div>` });
 }
 
 function viewBuscador() {
-  const Q = UI.q, S = DATA.seg;
+  const Q = UI.q, S = V.seg;
   const uniq = k => [...new Set(S.map(s => s[k]).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b)));
   const opt = (k, lab, cur) => `<select data-q="${k}"><option value="">${lab}</option>${uniq({ lista: 'Lista', mercado: 'Mercado', sector: 'Sector', ver: 'Veredicto vivo' }[k]).map(v => `<option ${v === cur ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>`;
   return `
@@ -842,7 +1318,7 @@ function viewBuscador() {
 }
 function bRows() {
   const Q = UI.q, t = norm(Q.text);
-  let r = DATA.seg.filter(s => (!t || norm(s['Empresa'] + ' ' + s['Ticker']).includes(t)) && (!Q.lista || s['Lista'] === Q.lista) && (!Q.mercado || s['Mercado'] === Q.mercado) && (!Q.sector || s['Sector'] === Q.sector) && (!Q.ver || s['Veredicto vivo'] === Q.ver) && (!Q.calidad || s['Calidad OK'] === 'Sí') && (!Q.cartera || s['En cartera'] === 'Sí'));
+  let r = V.seg.filter(s => (!t || norm(s['Empresa'] + ' ' + s['Ticker']).includes(t)) && (!Q.lista || s['Lista'] === Q.lista) && (!Q.mercado || s['Mercado'] === Q.mercado) && (!Q.sector || s['Sector'] === Q.sector) && (!Q.ver || s['Veredicto vivo'] === Q.ver) && (!Q.calidad || s['Calidad OK'] === 'Sí') && (!Q.cartera || s['En cartera'] === 'Sí'));
   const { k, d } = UI.bsort;
   r.sort((a, b) => { const x = a[k], y = b[k]; if (!isNum(x) && !isNum(y)) return d * String(x ?? '').localeCompare(String(y ?? '')); if (!isNum(x)) return 1; if (!isNum(y)) return -1; return d * (x - y); });
   return r;
@@ -869,7 +1345,7 @@ function afterBuscador() {
 }
 
 function viewDividendos() {
-  const K = DATA.cal, C = DATA.cartera, Y = DATA.cobrosAnio.find(a => a.anio === K.anio) || DATA.cobrosAnio[0] || {};
+  const K = DATA.cal, C = V.C, Y = DATA.cobrosAnio.find(a => a.anio === K.anio) || DATA.cobrosAnio[0] || {};
   const cobros = [...DATA.cobros].sort((a, b) => b.f - a.f);
   const rows = [...DATA.calPos].sort((a, b) => b.anual - a.anual), mx = Math.max(...rows.map(r => r.anual));
   return `
@@ -900,7 +1376,7 @@ function afterDividendos() {
 }
 
 function viewSalud() {
-  const O = DATA.obj, G = DATA.diag, cnt = { ok: 0, warn: 0, bad: 0, info: 0 };
+  const O = objLive(), G = diagLive(), cnt = { ok: 0, warn: 0, bad: 0, info: 0 };
   O.bloques.filter(b => !b.hito).forEach(b => b.items.forEach(i => cnt[statusOf(i.estado)]++));
   const item = i => { const st = statusOf(i.estado); return `<li><span class="ic ${st}">${statusIcon(st)}</span><div class="body"><div class="ttl">${esc(i.met)}</div><div class="txt">${esc(clean(i.como))}</div></div><div class="val"><b>${fmtMetric(i.met, i.hoy)}</b><br>objetivo ${esc(i.regla || '')} ${fmtMetric(i.met, i.obj)}</div></li>`; };
   const hitos = O.bloques.find(b => b.hito);
@@ -921,12 +1397,183 @@ function viewSalud() {
   </div>`;
 }
 
+/* ================= plan: futuro, vivienda, renta, salud ================= */
+function fmtVal(l, v) {
+  if (!isNum(v)) return esc(v ?? '—');
+  if (/edad|años\b|plazo|meses|independencia/i.test(l) && Number.isInteger(v) && v < 120) return nf0.format(v) + (/meses/i.test(l) ? ' meses' : ' años');
+  if (v !== 0 && Math.abs(v) <= 1.5 && !Number.isInteger(v)) return pct(v, Math.abs(v) < 0.1 ? 1 : 0);
+  return eur(v);
+}
+function viewPlan() {
+  const t = UI.planTab || 'futuro', tabs = [['futuro', 'Futuro'], ['vivienda', 'Vivienda y ahorro'], ['renta', 'Renta'], ['salud', 'Salud']];
+  return `<div class="seg" id="planSeg" style="margin-bottom:16px;flex-wrap:wrap">${tabs.map(([k, l]) => `<button data-v="${k}" aria-pressed="${t === k}">${l}</button>`).join('')}</div>` + (({ futuro: vFuturo, vivienda: vVivienda, renta: vRenta, salud: viewSalud })[t] || vFuturo)();
+}
+function afterPlan() {
+  document.querySelectorAll('#planSeg button').forEach(b => b.addEventListener('click', () => { UI.planTab = b.dataset.v; saveUI(); render(); }));
+  const t = UI.planTab || 'futuro'; if (t === 'futuro') afterFuturo(); if (t === 'renta') afterRenta();
+}
+
+function vFuturo() {
+  const P = DATA.proy ? { ...DATA.proy, ...proyLive() } : null, Q = DATA.prev;
+  if (!P) return '<div class="card">No encuentro la hoja Proyección en tu Excel.</div>';
+  const hito = h => `<div class="card kpi"><div class="l">${esc(h.l)}</div><div class="v">${isNum(h.v) && h.v < 120 ? 'a los ' + nf0.format(h.v) + ' años' : eur(h.v)}</div><div class="f">${esc(h.s || '')}</div></div>`;
+  return `
+  <div class="grid g4">${P.hitos.filter(h => h.l).map(hito).join('')}</div>
+  <div class="card mt"><div class="chead"><div><h2>Tu patrimonio, año a año</h2><div class="sub">Proyección de tu Plan financiero (cada diciembre). En € de hoy = descontando la inflación.</div></div>
+    <div class="legend"><span><i style="background:var(--s1)"></i>Patrimonio</span><span><i style="background:var(--s3)"></i>En € de hoy</span></div></div>
+    <div class="chart" id="proyChart"></div></div>
+  <div class="grid g2 mt">
+    <div class="card"><div class="chead"><div><h2>Renta que te daría tu patrimonio</h2><div class="sub">Al mes, en € de hoy, frente a tu gasto objetivo</div></div></div><div class="chart" id="rentaChart"></div></div>
+    ${Q ? `<div class="card"><div class="chead"><div><h2>Dividendos de los próximos 10 años</h2><div class="sub">Netos al año · cobrado real este año: ${eur(Q.real)} (${pct(Q.realPct, 0)} de lo previsto)</div></div>
+      <div class="legend"><span><i style="background:var(--est)"></i>Solo lo que ya tienes</span><span><i style="background:var(--s1)"></i>Comprando y reinvirtiendo</span></div></div><div class="chart" id="prevChart"></div></div>` : ''}
+  </div>
+  <div class="card mt"><div class="chead"><div><h2>Supuestos de la proyección</h2><div class="sub">Se cambian en la hoja Proyección y en el Plan financiero del Excel</div></div></div>
+    <div class="facts" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr))">${P.sup.map(s => `<div><div class="l">${esc(s.l)}</div><div class="v">${fmtVal(s.l, s.v)}</div></div>`).join('')}</div></div>`;
+}
+function afterFuturo() {
+  const A = DATA.proy ? proyLive().anual : []; if (!A.length) return;
+  const extra = i => `<div style="margin-top:4px">Edad: <b>${A[i].edad}</b> · ${esc(A[i].fase || '')}</div><div>Aportas ese año: <b>${eur(A[i].aport)}</b></div><div>Dividendos netos: <b>${eur(A[i].div)}</b></div>`;
+  lineChart(document.getElementById('proyChart'), { labels: A.map(a => String(a.anio)), series: [{ name: 'Patrimonio', color: '--s1', values: A.map(a => a.pat), area: true }, { name: 'En € de hoy', color: '--s3', values: A.map(a => a.patHoy) }], height: 270, extra });
+  const gasto = (DATA.proy.sup.find(s => /Gasto mensual objetivo/i.test(s.l)) || {}).v;
+  lineChart(document.getElementById('rentaChart'), { labels: A.map(a => String(a.anio)), series: [{ name: 'Renta/mes (€ de hoy)', color: '--s1', values: A.map(a => a.renta), area: true }], refs: [{ v: gasto, label: 'Tu gasto ' + eur(gasto), color: '--s2' }], height: 220, extra: i => `<div>Edad: <b>${A[i].edad}</b></div>` });
+  const Q = DATA.prev; if (Q && document.getElementById('prevChart')) {
+    const row = re => (Q.filas.find(f => re.test(f.l)) || { v: [] }).v;
+    const solo = row(/Solo lo que ya tienes \(neto\)/i), comp = row(/Comprando.*\(neto\)/i), cubre = row(/Cubre/i);
+    barChart(document.getElementById('prevChart'), { labels: Q.anios.map(a => String(a ?? '')), series: [{ name: 'Solo lo que ya tienes', color: '--est', values: solo }, { name: 'Comprando y reinvirtiendo', color: '--s1', values: comp }], height: 220, tipExtra: i => isNum(cubre[i]) ? `<div style="margin-top:4px">Cubre el <b>${pct(cubre[i], 0)}</b> de tu gasto</div>` : '' });
+  }
+}
+
+function vVivienda() {
+  const F = DATA.planf; if (!F) return '<div class="card">No encuentro la hoja Plan financiero en tu Excel.</div>';
+  const cols = ['--s1', '--s2', '--s3', '--s4'], rep = F.reparto.filter(r => !/^Total/i.test(r.l)), tot = F.reparto.find(r => /^Total/i.test(r.l)) || {};
+  const tabla = (rows, a, b) => `<div class="tbl"><table><thead><tr><th></th><th class="n">${a}</th><th class="n">${b}</th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(r.l)}</td><td class="n">${fmtVal(r.l, r.a)}</td><td class="n">${fmtVal(r.l, r.b)}</td></tr>`).join('')}</tbody></table></div>`;
+  return `
+  <div class="grid g4">
+    ${kpi('Ahorro al mes', eur(V.P.ahorroMes), 'tasa de ahorro ' + pct(V.P.tasaAhorro, 0))}
+    ${kpi('Colchón de emergencia', eur(F.colchon), 'no se invierte nunca')}
+    ${kpi('Reserva para la entrada', eur(F.reserva), 'en el monetario hasta firmar')}
+    ${kpi('Liquidez libre para invertir', eur(F.libre), 'por tramos')}
+  </div>
+  <div class="grid g2 mt">
+    <div class="card"><div class="chead"><div><h2>Reparto del ahorro</h2><div class="sub">Total ${eur(tot.mes)} al mes · ${eur(tot.anio)} al año</div></div></div>
+      <div class="stack" style="margin-top:0">${rep.filter(r => r.mes > 0).map((r, i) => `<span style="flex:${r.mes};background:var(${cols[i % 4]})"></span>`).join('')}</div>
+      <ul class="list">${rep.map((r, i) => `<li style="align-items:center"><span class="dot" style="width:10px;height:10px;background:var(${cols[i % 4]})"></span><div class="body"><div class="ttl" style="font-weight:500">${esc(r.l)}</div></div><div class="val"><b>${eur(r.mes)}</b>/mes<br>${eur(r.anio)}/año</div></li>`).join('')}</ul></div>
+    <div class="card"><div class="chead"><div><h2>Hipoteca</h2><div class="sub">Con los supuestos del Plan financiero</div></div></div>
+      <div class="facts" style="grid-template-columns:1fr 1fr">${F.hip.map(h => `<div><div class="l">${esc(h.l)}</div><div class="v">${fmtVal(h.l, h.v)}</div></div>`).join('')}</div></div>
+  </div>
+  <div class="card flush mt"><div class="chead"><div><h2>La casa: solo tú o con la ayuda de tus padres</h2></div></div>${tabla(F.viv, 'Solo tú', 'Con tus padres')}
+    ${F.vivTxt ? `<div style="padding:14px 20px"><div class="callout">${esc(F.vivTxt)}</div></div>` : ''}</div>
+  ${F.pareja.length ? `<div class="card flush mt"><div class="chead"><div><h2>La casa en pareja</h2></div></div>${tabla(F.pareja, 'Tú', 'Tu pareja')}${F.parejaTxt ? `<div style="padding:14px 20px"><div class="callout">${esc(F.parejaTxt)}</div></div>` : ''}</div>` : ''}
+  <div class="card mt"><div class="chead"><div><h2>Qué hacer, por orden</h2><div class="sub">De tu Plan financiero</div></div></div>
+    <ul class="list">${F.pasos.map(p => `<li><span class="ic num">${p.k}</span><div class="body" style="font-size:13.5px">${esc(p.t)}</div></li>`).join('')}</ul></div>`;
+}
+
+function fifoCost(tk, qty) {
+  const lots = [];
+  for (const o of (DATA.ops || []).filter(o => o.tk === tk).sort((a, b) => a.f - b.f)) {
+    if (/venta/i.test(o.tipo || '')) { let r = o.acc; while (r > 1e-9 && lots.length) { const l = lots[0], u = Math.min(r, l.q); l.q -= u; r -= u; if (l.q <= 1e-9) lots.shift(); } }
+    else if (o.acc) lots.push({ q: o.acc, c: o.eur / o.acc });
+  }
+  let r = qty, cost = 0; for (const l of lots) { if (r <= 0) break; const u = Math.min(r, l.q); cost += u * l.c; r -= u; }
+  return { cost, faltan: r > 1e-9 ? r : 0 };
+}
+function taxOn(g) { if (!(g > 0)) return 0; let t = 0; for (const b of (DATA.renta || {}).tramos || []) { const top = Math.min(g, b.h); if (top > b.d) t += (top - b.d) * b.t; } return t; }
+function vRenta() {
+  const R = DATA.renta; if (!R) return '<div class="card">No encuentro la hoja Renta en tu Excel.</div>';
+  const res = re => (R.res.find(r => re.test(r.l)) || {}).v, resultado = res(/Resultado/i);
+  const opts = V.pos.map(p => `<option value="${esc(p.tk)}">${esc(p.emp)} (${nf0.format(p.acc)} acc.)</option>`).join('');
+  return `
+  <div class="grid g4">
+    ${kpi('Base del ahorro ' + nf0.format(R.anio || ''), eur(res(/Base liquidable/i), 2), 'ganancias + dividendos')}
+    ${kpi('Cuota estimada', eur(res(/Cuota estimada/i), 2), 'por tramos del ahorro')}
+    ${kpi('Resultado de esta parte', `<span class="${resultado > 0 ? 'down' : 'up'}">${eur(Math.abs(resultado ?? 0), 2)}</span>`, resultado > 0 ? 'a pagar' : 'a devolver')}
+    ${kpi('Pérdidas para compensar', eur(res(/Pérdidas pendientes/i), 2), 'próximos 4 años')}
+  </div>
+  <div class="grid g2 mt">
+    <div class="card"><div class="chead"><div><h2>Dividendos ${nf0.format(R.anio || '')}</h2><div class="sub">Rendimientos del capital mobiliario</div></div></div>
+      <div class="facts" style="grid-template-columns:1fr 1fr">
+        <div><div class="l">Brutos</div><div class="v">${eur(R.div.bruto, 2)}</div></div><div><div class="l">Retención total</div><div class="v">${eur(R.div.ret, 2)}</div></div>
+        <div><div class="l">Retenido en España</div><div class="v">${eur(R.div.retEs, 2)}</div></div><div><div class="l">Retenido fuera</div><div class="v">${eur(R.div.retExt, 2)}</div></div>
+        <div><div class="l">Deducción doble imposición</div><div class="v">${eur(R.div.ddi, 2)}</div></div><div><div class="l">Ventas del año</div><div class="v">${eur(R.totalAcc, 2)}</div></div>
+      </div></div>
+    <div class="card"><div class="chead"><div><h2>Resumen para la declaración</h2><div class="sub">Estimación: el dato oficial es el de tu bróker</div></div></div>
+      <ul class="list">${R.res.map(r => `<li><div class="body" style="font-size:13px">${esc(r.l)}</div><div class="val"><b>${eur(r.v, 2)}</b></div></li>`).join('')}</ul></div>
+  </div>
+  ${R.ventas.length ? `<div class="card flush mt"><div class="chead"><div><h2>Ventas del ejercicio</h2><div class="sub">Coste por FIFO</div></div></div><div class="tbl"><table><thead><tr><th>Fecha</th><th>Empresa</th><th class="n">Acciones</th><th class="n">Venta</th><th class="n">Coste</th><th class="n">Ganancia</th></tr></thead><tbody>${R.ventas.map(v => `<tr><td>${fmtDate(v.f)}</td><td>${esc(v.tk)}</td><td class="n">${nf0.format(v.acc)}</td><td class="n">${eur(v.venta, 2)}</td><td class="n">${eur(v.coste, 2)}</td><td class="n ${cls(v.gan)}">${eurS(v.gan, 2)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
+  <div class="grid g2 mt">
+    <div class="card"><div class="chead"><div><h2>¿Y si vendo hoy?</h2><div class="sub">Coste FIFO de tus operaciones y precio ${V.live ? 'en vivo' : 'del Excel'}</div></div></div>
+      <div class="sim"><div class="field" style="margin:0"><label>Empresa</label><select id="simTk">${opts}</select></div><div class="field" style="margin:0"><label>Acciones a vender</label><input id="simQty" type="number" min="1" step="1"></div></div>
+      <div id="simOut" class="mt"></div>
+      <div class="small mt">Si vendes con pérdidas y recompras la misma acción en los 2 meses anteriores o posteriores, Hacienda no te deja usar esa pérdida hasta que vendas las nuevas.</div></div>
+    <div class="card"><div class="chead"><div><h2>Si necesitas dinero: qué vender</h2><div class="sub">Primero lo que menos impuestos genera${R.nunca.length ? ' · nunca vende: ' + esc(R.nunca.join(', ')) : ''}</div></div></div>
+      <div class="field" style="margin:0"><label>Dinero que necesitas (€)</label><input id="escNeed" type="number" min="0" step="500" value="10000"></div>
+      <div id="escOut" class="mt"></div></div>
+  </div>
+  ${R.jub.length ? `<div class="card mt"><div class="chead"><div><h2>En la jubilación</h2><div class="sub">Según tu Proyección</div></div></div><div class="facts" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr))">${R.jub.map(j => `<div><div class="l">${esc(j.l)}</div><div class="v">${fmtVal(j.l, j.v)}</div></div>`).join('')}</div>${R.jubTxt ? `<div class="small mt">${esc(R.jubTxt)}</div>` : ''}</div>` : ''}`;
+}
+function afterRenta() {
+  const tkSel = document.getElementById('simTk'), qty = document.getElementById('simQty'), need = document.getElementById('escNeed');
+  if (!tkSel) return;
+  const f2 = (l, v) => `<div><div class="l">${l}</div><div class="v">${v}</div></div>`;
+  const sim = () => {
+    const p = V.pos.find(x => x.tk === tkSel.value); if (!p) return;
+    const q = Math.min(Math.max(0, +qty.value || 0), p.acc), ps = p.valor / p.acc, venta = q * ps, { cost } = fifoCost(p.tk, q), gan = venta - cost, imp = taxOn(gan);
+    document.getElementById('simOut').innerHTML = `<div class="facts" style="grid-template-columns:1fr 1fr">${f2('Valor de venta', eur(venta, 2))}${f2('Coste FIFO', eur(cost, 2))}${f2('Ganancia / pérdida', `<span class="${cls(gan)}">${eurS(gan, 2)}</span>`)}${f2('Impuesto estimado', eur(imp, 2))}</div><div class="callout mt">Te quedarías con <b>${eur(venta - imp, 2)}</b> netos.</div>`;
+  };
+  tkSel.addEventListener('change', () => { const p = V.pos.find(x => x.tk === tkSel.value); qty.value = p ? p.acc : 0; sim(); });
+  qty.addEventListener('input', sim);
+  const esc2 = () => {
+    let falta = Math.max(0, +need.value || 0), vendido = 0, gan = 0; const rows = [];
+    const cand = V.pos.filter(p => !(DATA.renta.nunca || []).includes(p.tk) && p.valor > 0).map(p => ({ ...p, r: (p.valor - p.coste) / p.valor })).sort((a, b) => a.r - b.r);
+    for (const p of cand) { if (falta <= 0) break; const v = Math.min(falta, p.valor), g = v * p.r; rows.push({ p, v, g }); falta -= v; vendido += v; gan += g; }
+    const imp = taxOn(gan);
+    document.getElementById('escOut').innerHTML = `<ul class="list">${rows.map(r => `<li style="align-items:center">${logo(r.p.tk, r.p.emp, 'sm')}<div class="body"><div class="ttl">${esc(r.p.emp)}</div><div class="txt">${r.v >= r.p.valor - 0.5 ? 'todo' : 'parte'} · plusvalía ${pctS(r.p.r)}</div></div><div class="val"><b>${eur(r.v)}</b><br><span class="${cls(r.g)}">${eurS(r.g)}</span></div></li>`).join('')}</ul>
+      <div class="facts mt" style="grid-template-columns:1fr 1fr 1fr">${f2('Vendes', eur(vendido))}${f2('Ganancia que tributa', `<span class="${cls(gan)}">${eurS(gan)}</span>`)}${f2('Impuesto', eur(imp))}</div>
+      ${falta > 0.5 ? `<div class="callout warn mt">No llega: faltarían ${eur(falta)} sin tocar lo que nunca vendes.</div>` : `<div class="callout mt">Te quedan netos <b>${eur(vendido - imp)}</b>.</div>`}`;
+  };
+  need.addEventListener('input', esc2);
+  const p0 = V.pos[0]; if (p0) { qty.value = p0.acc; sim(); } esc2();
+}
+
+/* ================= panel de conexiones ================= */
+function openAjustes() { UI.ficha = null; UI.panel = 'ajustes'; renderAjustes(); document.getElementById('drawer').classList.add('on'); document.getElementById('scrim').classList.add('on'); }
+function renderAjustes() {
+  const dr = document.getElementById('drawer'), mv = CONN.moveAlert || 0.04;
+  dr.innerHTML = `
+  <div class="dhead"><div class="logo lg" style="background:var(--accent-bg);border:0;color:var(--accent);font-size:24px">⚙️</div>
+    <div style="flex:1"><h3>Conexiones</h3><div class="small">Google Drive, precios en vivo y alertas. Todo gratuito.</div></div><button class="btn icon" data-close aria-label="Cerrar">✕</button></div>
+  <div class="dbody">
+    <div class="callout">Sigue la guía <b>GUIA_CONEXIONES.md</b> (te la dejé junto a la app). Se configura una vez y vale para el PC y el móvil.</div>
+    <div class="card mt"><h2 style="margin:0;font-size:15px">🔑 Tu clave</h2><div class="small">La misma contraseña que pusiste en el script de Google y en Cloudflare</div>
+      <div class="field"><label for="cKey">Clave</label><input id="cKey" type="password" autocomplete="off" value="${esc(CONN.key)}"></div></div>
+    <div class="card mt"><h2 style="margin:0;font-size:15px">1 · Google Drive</h2><div class="small">La app descarga sola tu Excel cada vez que lo guardas (revisa cada 2 minutos)</div>
+      <div class="field"><label for="cDrive">URL de Google Apps Script (termina en /exec)</label><input id="cDrive" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(CONN.drive)}"></div>
+      <div id="cDriveMsg"></div><button class="btn mt" id="cDriveTest">Probar</button></div>
+    <div class="card mt"><h2 style="margin:0;font-size:15px">2 · Servidor: precios en vivo</h2><div class="small">Precios cada minuto, mercados, comparación con el MSCI World y vigilancia 24/7</div>
+      <div class="field"><label for="cWorker">URL de tu Worker de Cloudflare</label><input id="cWorker" placeholder="https://micartera.TU-USUARIO.workers.dev" value="${esc(CONN.worker)}"></div>
+      <div class="field"><label for="cMove">Avisarme si una de mis acciones se mueve en el día más de</label><select id="cMove">${[0.03, 0.04, 0.05, 0.07, 0.1].map(v => `<option value="${v}" ${v === mv ? 'selected' : ''}>${pct(v, 0)}</option>`).join('')}</select></div>
+      <div class="field"><label for="cDaily">Resumen del día a las 22:00 (lunes a viernes)</label><select id="cDaily"><option value="1" ${CONN.daily !== false ? 'selected' : ''}>Sí, mándamelo</option><option value="0" ${CONN.daily === false ? 'selected' : ''}>No</option></select></div><div id="cWorkerMsg"></div><button class="btn mt" id="cWorkerTest">Probar</button></div>
+    <button class="btn primary" id="cSave" style="width:100%;justify-content:center;margin-top:16px;padding:11px">Guardar y conectar</button>
+    <div class="card mt"><h2 style="margin:0;font-size:15px">3 · Alertas al instante en este dispositivo</h2><div class="small">Te llegan aunque la app esté cerrada: empresas que bajan de su precio de entrada, movimientos fuertes de tus acciones o de tu cartera, y los recordatorios de tu plan a su hora.</div>
+      <div id="cPushMsg"></div><div style="display:flex;gap:8px;flex-wrap:wrap" class="mt"><button class="btn primary" id="cPush">Activar alertas</button><button class="btn" id="cPushTest">Enviar una prueba</button></div></div>
+  </div>`;
+  const $ = id => document.getElementById(id);
+  const msg = (id, ok, t) => { $(id).innerHTML = `<div class="${ok ? 'ok-msg' : 'bad-msg'}">${ok ? '✅ ' : '❌ '}${esc(t)}</div>`; };
+  const read = () => { CONN.key = $('cKey').value.trim(); CONN.drive = $('cDrive').value.trim(); CONN.worker = $('cWorker').value.trim(); CONN.moveAlert = +$('cMove').value; CONN.daily = $('cDaily').value === '1'; };
+  const check = () => { if (CONN.drive && !/^https:\/\/script\.google\.com\/.+\/exec/.test(CONN.drive)) throw new Error('La URL de Google debe empezar por https://script.google.com/ y terminar en /exec'); if (CONN.worker && !/^https:\/\//.test(CONN.worker)) throw new Error('La URL del Worker debe empezar por https://'); if ((CONN.drive || CONN.worker) && !CONN.key) throw new Error('Falta la clave'); };
+  $('cDriveTest').onclick = async () => { read(); try { check(); if (!CONN.drive) throw new Error('Pega primero la URL'); $('cDriveMsg').innerHTML = '<div class="small mt">Probando…</div>'; const m = await driveMeta(); msg('cDriveMsg', true, `Encontrado: ${m.name} · ${Math.round(m.size / 1024)} KB · guardado ${new Date(m.modified).toLocaleString('es-ES')}`); } catch (e) { msg('cDriveMsg', false, e.message === 'Failed to fetch' ? 'No responde. Revisa que la URL sea la de la implementación (/exec) y que el acceso sea «Cualquier usuario».' : e.message); } };
+  $('cWorkerTest').onclick = async () => { read(); try { check(); if (!CONN.worker) throw new Error('Pega primero la URL'); $('cWorkerMsg').innerHTML = '<div class="small mt">Probando…</div>'; const h = await api('/api/health'); const q = await api('/api/quotes?s=' + encodeURIComponent('^IBEX,AENA.MC')); const ib = q['^IBEX']; msg('cWorkerMsg', true, `Servidor OK · IBEX 35 ${ib && ib.p ? nf0.format(ib.p) : '—'} · ${h.dispositivos} dispositivo(s) con alertas${h.estado ? ' · vigilando ' + (h.estado.posiciones + h.estado.vigiladas) + ' valores' : ''}`); } catch (e) { msg('cWorkerMsg', false, e.message === 'Failed to fetch' ? 'No responde. Revisa la URL del Worker.' : e.message); } };
+  $('cSave').onclick = async () => { read(); try { check(); await saveConn(); toast('Conexiones guardadas'); startDrive(); startLive(); BENCH = null; loadBench(); postState(true); syncLabel(); } catch (e) { toast(e.message); } };
+  $('cPush').onclick = async () => { read(); try { check(); if (!CONN.worker) throw new Error('Primero configura y guarda el servidor (paso 2)'); $('cPushMsg').innerHTML = '<div class="small mt">Activando…</div>'; await enablePush(); msg('cPushMsg', true, 'Alertas activadas en este dispositivo. Pulsa «Enviar una prueba».'); } catch (e) { msg('cPushMsg', false, e.message); } };
+  $('cPushTest').onclick = async () => { read(); try { const r = await api('/api/push/test', { method: 'POST' }); msg('cPushMsg', r.enviados > 0, r.enviados > 0 ? `Enviada a ${r.enviados} dispositivo(s). Debería llegarte en unos segundos.` : 'No hay ningún dispositivo con las alertas activadas. Pulsa «Activar alertas».'); } catch (e) { msg('cPushMsg', false, e.message); } };
+}
+
 /* ================= ficha (drawer) ================= */
 function openFicha(tk) { UI.ficha = tk; UI.panel = null;renderFicha(); document.getElementById('drawer').classList.add('on'); document.getElementById('scrim').classList.add('on'); }
 function closeFicha() { UI.ficha = null; UI.panel = null;document.getElementById('drawer').classList.remove('on'); document.getElementById('scrim').classList.remove('on'); hideTip(); }
 function renderFicha() {
   const tk = UI.ficha, s = SEGMAP[tk], dr = document.getElementById('drawer'); if (!tk) return;
-  const pos = DATA.pos.find(p => p.tk === tk);
+  const pos = V.pos.find(p => p.tk === tk);
   if (!s) { dr.innerHTML = `<div class="dhead">${logo(tk, pos ? pos.emp : tk, 'lg')}<div style="flex:1"><h3>${esc(pos ? pos.emp : tk)}</h3></div><button class="btn icon" data-close>✕</button></div><div class="dbody"><div class="callout">Esta empresa no está en la hoja Seguimiento.</div></div>`; return; }
   const P = DATA.pil[tk] || {}, dv = s['Divisa'], hist = DATA.divh[tk] || [];
   const lo = s['Mín. 52 semanas'], hi = s['Máx. 52 semanas'], pr = s['Precio vivo'];
@@ -942,6 +1589,12 @@ function renderFicha() {
   <div class="dbody">
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">${verdictPill(s['Veredicto vivo'])}${signalPill(s['Señal de precio'])}<span class="pill">Calidad OK: ${esc(s['Calidad OK'] || '—')}</span>${link ? `<a class="pill" href="${esc(link)}" target="_blank" rel="noopener">Investing.com ↗</a>` : ''}</div>
     ${pos ? `<div class="card" style="margin-bottom:14px"><div class="chead" style="margin-bottom:8px"><div><h2>Tu posición</h2></div></div><div class="facts">${f('Acciones', nf0.format(pos.acc))}${f('Precio medio', price(pos.pm, pos.div))}${f('Valor', eur(pos.valor))}${f('Plusvalía', `<span class="${cls(pos.plus)}">${eurS(pos.plus)} (${pctS(pos.plusPct)})</span>`)}${f('Dividendo anual', eur(pos.divAnual))}${f('Peso en cartera', pct(pos.peso))}</div></div>` : ''}
+    ${s.__sp ? `<div class="card" style="margin-bottom:14px"><div class="chead" style="margin-bottom:4px"><div><h2>Hoy${liveDot(true)}</h2><div class="sub">Cotización del día, cada 15 minutos</div></div><div style="text-align:right">${delta(s['Cambio hoy'], 2)}</div></div>${spark(s.__sp, 560, 70).replace('width="560"', 'width="100%" preserveAspectRatio="none"')}</div>` : ''}
+    ${(() => { const ops = (DATA.ops || []).filter(o => o.tk === tk).sort((a, b) => b.f - a.f), cob = (DATA.cobros || []).filter(c => c.tk === tk).sort((a, b) => b.f - a.f);
+      if (!ops.length && !cob.length) return '';
+      return `<div class="card" style="margin-bottom:14px"><div class="chead" style="margin-bottom:4px"><div><h2>Tus operaciones y cobros</h2><div class="sub">${ops.length} operaciones · ${cob.length} dividendos cobrados</div></div></div>
+        <ul class="list">${ops.map(o => `<li style="align-items:center"><span class="ic ${/venta/i.test(o.tipo || '') ? 'bad' : 'ok'}" style="font-size:11px">${/venta/i.test(o.tipo || '') ? 'V' : 'C'}</span><div class="body"><div class="ttl">${esc(o.tipo)} · ${nf0.format(o.acc)} acciones a ${price(o.precio, o.div)}</div><div class="txt">${fmtDate(o.f)} · comisión ${price(o.com, o.div)}</div></div><div class="val"><b>${eur(o.eur, 2)}</b></div></li>`).join('')}
+        ${cob.map(c => `<li style="align-items:center"><span class="ic num" style="font-size:11px">€</span><div class="body"><div class="ttl">Dividendo</div><div class="txt">${fmtDate(c.f)}</div></div><div class="val"><b class="up">+${eur(c.neto, 2)}</b><br>${eur(c.bruto, 2)} bruto</div></li>`).join('')}</ul></div>`; })()}
     <div class="card"><div class="chead" style="margin-bottom:6px"><div><h2>Cotización · 52 semanas</h2><div class="sub">Cierres semanales con tu precio de entrada</div></div></div>
       <div class="chart" id="fChart"></div>
       <div class="range"><span class="mk" style="left:${at(s['Entrada aceptable']) ?? -99}%;background:var(--s3)" title="Entrada aceptable"></span><span class="mk" style="left:${at(pr) ?? -99}%;background:var(--ink)" title="Precio vivo"></span></div>
@@ -1016,22 +1669,21 @@ async function handleAvisos(list) {
   for (const a of top) await notify(a.title, a.body, 'aviso-' + a.kind + '-' + a.tk, a.tk);
   if (list.length > 3) await notify(`Y ${list.length - 3} avisos más`, 'Ábrelos en la campana de Mi Cartera', 'aviso-resto');
   toast(list.length === 1 ? list[0].title : `${list.length} avisos nuevos · mira la campana`);
-  updateBell(); if (UI.panel) renderAvisos();
+  updateBell(); if (UI.panel === 'avisos') renderAvisos();
 }
 
 // 2) Recordatorios de fechas (se calculan con los datos guardados y saltan aunque la app esté cerrada)
 function genReminders(D) {
   const R = [], now = Date.now(), X = D.prox || {};
   const add = (id, at, until, title, body) => { if (until > now) R.push({ id, at, until, title, body }); };
-  const orden = (D.mk && D.mk.compra || []).map(c => `${c['Índice']} ${eur(c['€ este mes'])}`).join(' · ');
+  const orden = ((D === DATA ? mkLive().compra : D.mk && D.mk.compra) || []).map(c => `${c['Índice']} ${eur(c['€ este mes'])}`).join(' · ');
   (X.cal || []).forEach((r, i) => {
     const day = localDay(r.f), partes = [];
-    if (r.fondos) partes.push(`fondos ${eur(r.fondos)}`); if (r.acc) partes.push(`acciones ${eur(r.acc)}`); if (r.liq) partes.push(`liquidez al núcleo ${eur(r.liq)}`); if (r.pension) partes.push(`plan de pensiones ${eur(r.pension)}`);
+    if (r.fondos) partes.push(`fondos ${eur(r.fondos)}`); if (r.acc) partes.push(`acciones ${eur(r.acc)}`); if (r.liq) partes.push(`liquidez al núcleo ${eur(r.liq)}`);
     const detalle = i === 0 && orden ? `Orden de fondos: ${orden}.` : String(r.que || '');
     add('cal-pre-' + r.f, at9(day, 1), endOf(new Date(day.getTime() - 86400000)), `Mañana toca invertir ${eur(r.total)}`, `${partes.join(' · ')}. ${detalle}`.trim());
     add('cal-' + r.f, at9(day), endOf(day), `Hoy toca invertir ${eur(r.total)}`, `${partes.join(' · ')}. Anótalo después en el Excel.`);
-    if (r.pension) { const dl = new Date(day.getFullYear(), 11, 31); add('pen10-' + dl.getFullYear(), at9(dl, 10), endOf(new Date(dl.getTime() - 9 * 86400000)), 'Plan de pensiones: quedan 10 días', `Aporta ${eur(r.pension)} antes del 31/12 para la deducción en la renta.`); add('pen3-' + dl.getFullYear(), at9(dl, 3), endOf(dl), 'Plan de pensiones: últimos días', `Si no lo has hecho, aporta ${eur(r.pension)} antes del 31/12.`); }
-  });
+ });
   // dividendos que se esperan cada mes (12 meses)
   const base = new Date(); base.setDate(1);
   for (let k = 0; k < 12; k++) {
@@ -1110,7 +1762,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.open) { if (e.data.tk && DATA) openFicha(e.data.tk); else if (e.data.open === 'avisos') openAvisos(); } });
 
 /* ================= render & wiring ================= */
-const VIEWS = { resumen: [viewResumen, afterResumen], cartera: [viewCartera, afterCartera], mercados: [viewMercados, afterMercados], comprar: [viewComprar, afterComprar], buscador: [viewBuscador, afterBuscador], dividendos: [viewDividendos, afterDividendos], salud: [viewSalud, () => {}] };
+const VIEWS = { resumen: [viewResumen, afterResumen], cartera: [viewCartera, afterCartera], mercados: [viewMercados, afterMercados], comprar: [viewComprar, afterComprar], buscador: [viewBuscador, afterBuscador], dividendos: [viewDividendos, afterDividendos], plan: [viewPlan, afterPlan] };
 function renderNav() {
   document.getElementById('nav').innerHTML = TABS.map(([k, l]) => `<button class="navbtn" data-tab="${k}" ${UI.tab === k ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[k]}</svg><span class="nl">${l}</span><span class="ns">${SHORT[k]}</span></button>`).join('');
   document.getElementById('title').textContent = (TABS.find(t => t[0] === UI.tab) || TABS[0])[1];
@@ -1123,13 +1775,13 @@ function render() {
   try { document.getElementById('view').innerHTML = v(); a(); }
   catch (e) { console.error(e); document.getElementById('view').innerHTML = `<div class="card err">No he podido mostrar esta sección: ${esc(e.message)}</div>`; }
   if (focusId === 'bText') { const t = document.getElementById('bText'); if (t) { t.focus(); try { t.setSelectionRange(selStart, selStart); } catch (e) {} } }
-  if (UI.ficha) renderFicha(); else if (UI.panel) renderAvisos();
+  if (UI.ficha) renderFicha(); else if (UI.panel === 'avisos') renderAvisos();
   document.getElementById('sidefoot').textContent = META && META.name && META.name !== 'dev' ? META.name : '';
 }
 const CAN_WATCH = 'showOpenFilePicker' in window;
 function show() { document.getElementById('emptyView').classList.add('hidden'); document.getElementById('view').classList.remove('hidden'); document.getElementById('loadBtn').textContent = !CAN_WATCH ? 'Actualizar' : HANDLE ? 'Cambiar Excel' : 'Conectar Excel'; render(); syncLabel(); }
 if (!CAN_WATCH) {
-  document.getElementById('emptyTxt').innerHTML = 'Elige <b>Seguimiento_BuyHold.xlsx</b>. En el móvil, en el selector pulsa ☰ y entra en <b>OneDrive</b>. La app guarda los datos: cuando quieras ver cambios nuevos, pulsa <b>Actualizar</b> y vuelve a elegirlo.';
+  document.getElementById('emptyTxt').innerHTML = 'Lo mejor: pulsa <b>Conectar Google Drive</b> y tu Excel llegará solo. También puedes elegir <b>Seguimiento_BuyHold.xlsx</b> a mano.';
   document.getElementById('connectBig').textContent = 'Elegir el Excel';
   document.getElementById('loadBtn').textContent = 'Actualizar';
 }
@@ -1149,7 +1801,9 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && UI.ficha) closeFicha(); });
 const fileIn = document.getElementById('file');
-document.getElementById('loadBtn').addEventListener('click', connect);
+document.getElementById('loadBtn').addEventListener('click', () => { if (CONN.drive && CONN.key) { toast('Comprobando Google Drive…'); driveCheck(true).then(() => toast('Datos actualizados desde Google Drive')).catch(e => { DRIVE_ERR = e.message; syncLabel(); toast('Google Drive: ' + e.message); }); refreshLive(); } else connect(); });
+document.getElementById('gearBtn').addEventListener('click', openAjustes);
+document.getElementById('connectDrive').addEventListener('click', openAjustes);
 document.getElementById('connectBig').addEventListener('click', connect);
 document.getElementById('reconnectBtn').addEventListener('click', reconnect);
 fileIn.addEventListener('change', () => {
