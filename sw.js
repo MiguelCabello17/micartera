@@ -1,5 +1,5 @@
 // Mi Cartera — service worker: makes the app installable and usable offline.
-const VERSION = 'micartera-v2';
+const VERSION = 'micartera-v3';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png', './favicon.png'];
 const LIB = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
 
@@ -34,6 +34,7 @@ const kvGet = k => kv('readonly', s => s.get(k)).catch(() => null);
 const kvSet = (k, v) => kv('readwrite', s => s.put(v, k)).catch(() => null);
 
 async function checkReminders() {
+  if (await kvGet('serverPush')) return; // si el servidor manda las alertas, no se duplican aquí
   const rem = (await kvGet('reminders')) || [], shown = new Set((await kvGet('shown')) || []), now = Date.now();
   let changed = false;
   for (const r of rem) {
@@ -44,6 +45,33 @@ async function checkReminders() {
   }
   if (changed) await kvSet('shown', [...shown].slice(-400));
 }
+// ---------- Alertas al instante desde tu servidor (push) ----------
+// El servidor solo "despierta" al móvil; aquí se piden las alertas nuevas con tu clave y se muestran.
+self.addEventListener('push', e => {
+  e.waitUntil((async () => {
+    const conn = (await kvGet('conn')) || {};
+    const since = (await kvGet('pushSince')) || 0;
+    let list = [];
+    try {
+      if (conn.worker && conn.key) {
+        const r = await fetch(conn.worker.replace(/\/+$/, '') + '/api/alerts?since=' + since, { headers: { Authorization: 'Bearer ' + conn.key } });
+        if (r.ok) list = await r.json();
+      }
+    } catch (err) { /* sin conexión */ }
+    if (!Array.isArray(list) || !list.length) {
+      await self.registration.showNotification('Mi Cartera', { body: 'Tienes avisos nuevos. Ábrela para verlos.', tag: 'push', icon: 'icon-192.png', badge: 'icon-192.png', data: { open: 'avisos' } });
+      return;
+    }
+    await kvSet('pushSince', Math.max(...list.map(a => a.t)));
+    const hist = (await kvGet('avisos')) || [];
+    hist.unshift(...list.slice().reverse().map(a => ({ ...a, read: false, srv: true })));
+    await kvSet('avisos', hist.slice(0, 60));
+    const show = list.slice(-4);
+    for (const a of show) await self.registration.showNotification(a.title, { body: a.body, tag: 'srv-' + a.id, icon: 'icon-192.png', badge: 'icon-192.png', data: { tk: a.tk } });
+    if (list.length > show.length) await self.registration.showNotification(`Y ${list.length - show.length} avisos más`, { body: 'Ábrelos en la campana de Mi Cartera', tag: 'srv-mas', icon: 'icon-192.png', badge: 'icon-192.png', data: { open: 'avisos' } });
+  })());
+});
+
 self.addEventListener('periodicsync', e => { if (e.tag === 'recordatorios') e.waitUntil(checkReminders()); });
 
 self.addEventListener('notificationclick', e => {
