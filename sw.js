@@ -1,5 +1,5 @@
 // Mi Cartera — service worker: makes the app installable and usable offline.
-const VERSION = 'micartera-v3';
+const VERSION = 'micartera-v4';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png', './favicon.png'];
 const LIB = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
 
