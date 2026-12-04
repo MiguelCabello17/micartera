@@ -314,7 +314,13 @@ tr.click:hover td { background: var(--surface-2); }
 .today .l { font-size: 12px; color: var(--ink-2); font-weight: 500; }
 .today .v { font-size: 22px; font-weight: 700; letter-spacing: -.025em; font-variant-numeric: tabular-nums; margin-top: 2px; white-space: nowrap; }
 .today .f { font-size: 12px; color: var(--ink-2); margin-top: 1px; }
-@media (max-width: 900px) { .today { grid-template-columns: repeat(2, minmax(0, 1fr)); } .today .v { font-size: 20px; } }
+.today { grid-template-columns: 1.4fr repeat(3, minmax(0, 1fr)); }
+.today .hoy { background: var(--accent-bg); }
+@media (max-width: 1100px) { .today { grid-template-columns: repeat(3, minmax(0, 1fr)); } .today .hoy { grid-column: 1 / -1; } }
+@media (max-width: 560px) { .today { grid-template-columns: repeat(2, minmax(0, 1fr)); } .today > div:last-child { display: none; } }
+.today .hoy .v { font-size: 28px; }
+.today .hoy .delta { font-size: 13.5px; }
+@media (max-width: 900px) { .today .v { font-size: 20px; } .today .hoy .v { font-size: 26px; } }
 .lights { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
 .lights li { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; }
 .lights .dot { width: 10px; height: 10px; margin-top: 5px; }
@@ -502,6 +508,14 @@ function parseWorkbook(wb) {
   // Operaciones (para TIR, comparación con el índice, historial de la ficha y simulador FIFO)
   opt(() => { const ws = sheet('Operaciones'); const hr = findRow(ws, 'B', 'Fecha', 1, 20) || 4;
     D.ops = table(ws, hr, 'B', 'O', 'Fecha').filter(o => isNum(o['Fecha'])).map(o => ({ f: o['Fecha'], tk: o['Ticker'], emp: o['Empresa'], tipo: o['Tipo'], acc: o['Acciones'], precio: o['Precio (divisa local)'], com: o['Comisión (divisa local)'], div: o['Divisa'], fx: o['Tipo de cambio a €'], eur: o['Importe (€)'] })); });
+  // Mis fondos: registro de compras (tabla tFondos). Se agrupa por producto: participaciones, aportado y valor según el Excel
+  opt(() => { const ws = sheet('Mis fondos'), hr = findRow(ws, 'B', 'Fecha', 1, 40); if (!hr) return;
+    const rows = table(ws, hr, 'B', 'P').filter(o => o['Producto'] && (isNum(o['Importe (€)']) || isNum(o['Participaciones'])));
+    const by = {};
+    rows.forEach(o => { const k = o['Producto'], f = by[k] ||= { prod: k, indice: o['Índice'], isin: o['ISIN'], tipo: o['Tipo'], part: 0, aport: 0, valor: 0, precio: null, n: 0, f0: null };
+      f.part += isNum(o['Participaciones']) ? o['Participaciones'] : 0; f.aport += isNum(o['Aportación neta (€)']) ? o['Aportación neta (€)'] : 0; f.valor += isNum(o['Valor actual (€)']) ? o['Valor actual (€)'] : 0;
+      if (isNum(o['Precio actual'])) f.precio = o['Precio actual']; if (!f.indice && o['Índice']) f.indice = o['Índice']; f.n++; if (isNum(o['Fecha']) && (!f.f0 || o['Fecha'] < f.f0)) f.f0 = o['Fecha']; });
+    D.fondos = Object.values(by).filter(f => Math.abs(f.part) > 1e-9 || Math.abs(f.valor) > 0.5); D.fondosOps = rows.length; });
   // Proyección a 50 años
   opt(() => { const ws = sheet('Proyección'), g = G(ws), n = N(ws);
     const P = D.proy = { hitos: [['M4', 'M5', 'M6'], ['P4', 'P5', 'P6'], ['M8', 'M9', 'M10'], ['P8', 'P9', 'P10']].map(([a, b, c]) => ({ l: g(a), v: n(b), s: g(c) })), sup: [], anual: [] };
@@ -860,7 +874,8 @@ function mkLive() {
   const fixed = (M0.compra || []).some(c => 'Falta para su peso (€)' in c || 'Valor hoy (€)' in c);
   let compra;
   if (fixed) {
-    const rows = M0.compra.filter(c => c['Índice']), val = c => isNum(c['Valor hoy (€)']) ? c['Valor hoy (€)'] : 0;
+    const FL = (V.F && V.F.list) || [], fv = n => FL.filter(f => norm(f.indice || '') === norm(n || '')).reduce((a, f) => a + f.valor, 0);
+    const rows = M0.compra.filter(c => c['Índice']), val = c => FL.length ? fv(c['Índice']) : isNum(c['Valor hoy (€)']) ? c['Valor hoy (€)'] : 0;
     const sumN = rows.reduce((a, c) => a + val(c), 0), falta = rows.map(c => Math.max(0, (sumN + mes) * (c['Peso'] || 0) - val(c))), sF = falta.reduce((a, b) => a + b, 0);
     compra = rows.map((c, k) => { const i = byName(c['Índice']) || {}, w = c['Peso'] || 0;
       return { ...c, 'Papel': (/n[uú]cleo/i.test(c['Papel'] || '') ? 'Núcleo' : 'Satélite') + ' · hoy ' + (sumN ? pct(val(c) / sumN, 1) : '—') + ' · objetivo ' + pct(w, 0), '€ este mes': sF ? mes * falta[k] / sF : w * mes, 'Falta para su peso (€)': falta[k], 'Señal': i['Señal'] ?? c['Señal'] }; });
@@ -1013,6 +1028,7 @@ function derive() {
   let C = C0, T = DATA.total, P = DATA.plan;
   if (live) {
     const tot = pos.reduce((a, p) => a + (p.valor || 0), 0), hoyE = pos.reduce((a, p) => a + (p.hoyE || 0), 0), dv = tot - (C0.valor || 0);
+    if (tot) pos.forEach(p => { if (isNum(p.valor)) p.peso = p.valor / tot; });
     C = { ...C0, valor: tot, plusvalia: tot - C0.coste, plusPct: tot / C0.coste - 1, hoy: hoyE, rentHoy: hoyE / (tot - hoyE), rentTotal: (tot - C0.coste + (C0.divCobrados || 0)) / C0.coste, rentViva: C0.divAnual / tot, sinAir: { ...C0.sinAir } };
     const air = pos.find(p => p.tk === 'AIR');
     if (air) { const c = C0.coste - air.coste; C.sinAir.valor = tot - air.valor; C.sinAir.rentTotal = c ? ((tot - air.valor) - c + ((C0.divCobrados || 0) - (air.cobrado || 0))) / c : null; }
@@ -1035,7 +1051,20 @@ function derive() {
   });
   SEGMAP = {}; seg.forEach(s => SEGMAP[s['Ticker']] = s);
   pos.forEach(p => { const s = SEGMAP[p.tk]; if (s && s.__live) p.veredicto = s['Veredicto vivo']; });
-  V = { pos, C, T, P, seg, live };
+  // Fondos: el valor liquidativo sale 1 vez al día, así que el valor «en vivo» se estima moviendo el valor del Excel
+  // lo mismo que se ha movido el ETF del mismo índice desde que guardaste el Excel (y su «hoy» es el del ETF)
+  const fondos = (DATA.fondos || []).map(f => {
+    const ix = (DATA.mk.indices || []).find(i => norm(i['Índice'] || '') === norm(f.indice || '')) || {}, sym = etfSym(ix['ETF que lo sigue (vivo)']), q = has && sym && LIVE[sym], p0 = ix['Precio ETF'];
+    const k = q && isNum(q.p) && isNum(p0) && p0 > 0 ? q.p / p0 : 1, valor = f.valor * k, hoy = q && isNum(q.pc) && q.pc ? q.p / q.pc - 1 : (isNum(ix['Hoy']) ? ix['Hoy'] : null);
+    return { ...f, valor, valorXl: f.valor, gan: valor - f.aport, rent: f.aport > 0 ? valor / f.aport - 1 : null, hoy, hoyE: isNum(hoy) ? valor - valor / (1 + hoy) : 0, live: k !== 1, etf: ix['ETF que lo sigue (vivo)'] };
+  });
+  const tf = fondos.reduce((a, f) => a + f.valor, 0), F = { list: fondos, valor: tf, aport: fondos.reduce((a, f) => a + f.aport, 0), hoyE: fondos.reduce((a, f) => a + f.hoyE, 0) };
+  F.gan = F.valor - F.aport; F.rent = F.aport > 0 ? F.valor / F.aport - 1 : null; F.rentHoy = F.valor - F.hoyE ? F.hoyE / (F.valor - F.hoyE) : null;
+  fondos.forEach(f => f.peso = tf ? f.valor / tf : null);
+  // Total invertido (acciones + fondos) en el día
+  const inv = (C.valor || 0) + tf, invHoy = (C.hoy || 0) + F.hoyE;
+  const D0 = { valor: inv, hoy: invHoy, rentHoy: inv - invHoy ? invHoy / (inv - invHoy) : null };
+  V = { pos, C, T, P, seg, live, F, D: D0 };
 }
 async function refreshLive() {
   if (!CONN.worker || !CONN.key || !DATA) return;
@@ -1354,13 +1383,15 @@ function todayCard(PM, MKL) {
   const C = V.C, now = new Date(), mi = now.getMonth(), mk = MKL.kpis[0] || {};
   const G = GASTOS, gm = G && G.anio === now.getFullYear() ? G.mes[mi] : null;
   const cell = (l, v, f) => `<div><div class="l">${l}</div><div class="v">${v}</div>${f ? `<div class="f">${f}</div>` : ''}</div>`;
+  const Dd = V.D || { hoy: C.hoy, rentHoy: C.rentHoy, valor: C.valor }, F = V.F || { list: [] };
   const cells = [
+    `<div class="hoy"><div class="l">Hoy tu inversión${liveDot(V.live)}</div><div class="v"><span class="${cls(Dd.hoy)}">${eurS(Dd.hoy, 2)}</span></div><div class="f">${delta(Dd.rentHoy, 2)} <span style="margin-left:4px">sobre ${eur(Dd.valor)}</span>${F.list.length ? `<br>acciones ${eurS(C.hoy)} · fondos ${eurS(F.hoyE)}` : ''}</div></div>`,
     cell('Patrimonio' + liveDot(V.live), eur(PM ? PM.total : (V.P.patrimonio ?? V.T.patrimonio)), PM && isNum(PM.anioVar) ? `<span class="${cls(PM.anioVar)}">${eurS(PM.anioVar)}</span> este año` : ''),
-    cell('Tu cartera hoy', `<span class="${cls(C.hoy)}">${eurS(C.hoy)}</span>`, delta(C.rentHoy, 2)),
     gm ? cell('Gasto de ' + MES[mi].toLowerCase(), eur(gm.gasto), isNum(gm.pres) ? `<span class="${gm.gasto > gm.pres ? 'down' : 'up'}">${gm.gasto > gm.pres ? 'te pasas ' + eur(gm.gasto - gm.pres) : 'quedan ' + eur(gm.pres - gm.gasto)}</span> de ${eur(gm.pres)}` : '')
        : cell('Dividendos este mes', eur((DATA.cal.est || [])[mi]), 'estimado bruto'),
     cell('Mercados hoy', `<span class="${cls(mk.v)}">${pctS(mk.v, 2)}</span>`, esc(mk.s || '')),
   ];
+  // la cifra del día va primero y ocupa más en el móvil (2 columnas)
   const L = [];
   const aptas = V.seg.filter(s => /Apta/i.test(s['Veredicto vivo'] || ''));
   L.push(aptas.length ? ['--good', `<b>${aptas.length} empresa${aptas.length > 1 ? 's' : ''} en precio de compra:</b> ${esc(aptas.slice(0, 4).map(s => s['Empresa']).join(', '))}${aptas.length > 4 ? '…' : ''} · <a href="#" data-go="comprar">ver</a>`] : ['--muted', 'Ninguna empresa con calidad OK está hoy en precio de compra. Paciencia.']);
@@ -1381,7 +1412,7 @@ function todayCard(PM, MKL) {
 function viewResumen() {
   const P = V.P, T = V.T, C = V.C, PM = patMercado();
   // Con el Excel de gastos, el patrimonio sale de tus cuentas reales + la plusvalía de tus acciones con el precio de hoy
-  const comp = PM ? [{ k: 'Líquido', v: PM.last.liq, c: '--s1' }, { k: 'Acciones (valor hoy)', v: C.valor, c: '--s2' }, { k: 'Otras inversiones', v: (PM.last.inv || 0) - (C.coste || 0), c: '--s3' }, { k: 'Te deben', v: PM.last.deben, c: '--s4' }]
+  const comp = PM ? [{ k: 'Líquido', v: PM.last.liq, c: '--s1' }, { k: 'Acciones (valor hoy)', v: C.valor, c: '--s2' }, { k: V.F && V.F.list.length ? 'Fondos y otras inversiones' : 'Otras inversiones', v: (PM.last.inv || 0) - (C.coste || 0) + (V.F ? V.F.gan || 0 : 0), c: '--s3' }, { k: 'Te deben', v: PM.last.deben, c: '--s4' }]
     : [{ k: 'Liquidez', v: P.liquidez, c: '--s1' }, { k: 'Acciones', v: P.acciones, c: '--s2' }, { k: 'Fondos indexados', v: P.fondos, c: '--s3' }, { k: 'Alternativo', v: P.alternativo, c: '--s4' }];
   const sum = comp.reduce((a, b) => a + (b.v || 0), 0) || 1;
   const movers = [...V.pos].filter(p => isNum(p.hoy)).sort((a, b) => b.hoy - a.hoy);
@@ -1487,21 +1518,22 @@ function viewCartera() {
   </div>
   <div class="card flush mt"><div class="chead"><div><h2>Posiciones${liveDot(V.live)}</h2><div class="sub">Pulsa una empresa para ver su ficha · pulsa una columna para ordenar</div></div></div>
     <div class="tbl"><table id="posTbl"><thead><tr>
-      ${th('emp', 'Empresa')}<th class="n">52 sem.</th>${th('valor', 'Valor', 1)}${th('peso', 'Peso', 1)}${th('plus', 'Plusvalía', 1)}${th('plusPct', '%', 1)}${th('hoy', 'Hoy', 1)}${th('rentCoste', 'Div. s/coste', 1)}<th>Pilares</th>${th('veredicto', 'Veredicto')}
+      ${th('emp', 'Empresa')}${th('hoy', 'Hoy', 1)}${th('plusPct', 'Rentab. sin div.', 1)}${th('rentTotal', 'Rentab. con div.', 1)}${th('plus', 'Plusvalía', 1)}${th('peso', 'Peso', 1)}${th('valor', 'Valor', 1)}<th class="n">52 sem.</th><th>Pilares</th>${th('veredicto', 'Veredicto')}
     </tr></thead><tbody>
     ${pos.map(p => { const s = SEGMAP[p.tk] || {}; return `<tr class="click" data-fic="${esc(p.tk)}">
       <td>${coCell(p.tk, p.emp, esc(p.tk) + ' · ' + nf0.format(p.acc) + ' acc.')}</td>
-      <td class="n">${spark(DATA.cot.s[p.tk] || [], 80, 24)}</td>
-      <td class="n">${eur(p.valor)}</td>
-      <td class="n"><span class="wbar"><span style="width:${(p.peso / maxW) * 100}%"></span></span>${pct(p.peso)}</td>
-      <td class="n ${cls(p.plus)}">${eurS(p.plus)}</td>
+      <td class="n"><b class="${cls(p.hoy)}">${pctS(p.hoy, 2)}</b><div class="small ${cls(p.hoyE)}">${eurS(p.hoyE, 2)}</div></td>
       <td class="n">${delta(p.plusPct)}</td>
-      <td class="n ${cls(p.hoy)}">${pctS(p.hoy, 2)}</td>
-      <td class="n">${pct(p.rentCoste)}</td>
+      <td class="n" title="Plusvalía + ${eur(p.cobrado || 0, 2)} de dividendos cobrados">${delta(p.rentTotal)}</td>
+      <td class="n ${cls(p.plus)}">${eurS(p.plus)}</td>
+      <td class="n"><span class="wbar"><span style="width:${(p.peso / maxW) * 100}%"></span></span>${pct(p.peso)}</td>
+      <td class="n">${eur(p.valor)}</td>
+      <td class="n">${spark(DATA.cot.s[p.tk] || [], 80, 24)}</td>
       <td>${pilDots(s)}</td>
       <td>${verdictPill(p.veredicto)}</td></tr>`; }).join('')}
     </tbody></table></div>
   </div>
+  ${fondosCard()}
   <div class="grid mt">
     <div class="card"><div class="chead"><div><h2>Quién aporta la ganancia</h2><div class="sub">Plusvalía por empresa, sin dividendos</div></div></div>
       <div class="hbars">${win.map(w => `<div class="row"><span class="lab">${logo(w.tk, w.emp, 'sm')}${esc(w.emp)}</span><span class="track" style="background:transparent"><span style="left:0;width:${Math.abs(w.plus) / mx * 100}%;background:var(${w.plus >= 0 ? '--up' : '--down'});opacity:.85"></span></span><span class="v ${cls(w.plus)}">${eurS(w.plus)}</span></div>`).join('')}</div>
@@ -1514,6 +1546,21 @@ function afterCartera() {
   document.querySelectorAll('#repSeg button').forEach(b => b.addEventListener('click', () => { UI.repTab = b.dataset.v; saveUI(); render(); }));
   wireDonut(document.getElementById('repDonut'), repItems());
   drawTreemap();
+}
+// Tus fondos indexados: lo que registras en Excel › Mis fondos, con el valor estimado en vivo y su peso frente al objetivo
+function fondosCard() {
+  const F = V.F || { list: [] }, M = mkLive(), obj = {}; (M.compra || []).forEach(c => obj[norm(c['Índice'] || '')] = c['Peso']);
+  if (!F.list.length) return `<div class="card mt"><div class="chead"><div><h2>Tus fondos indexados</h2><div class="sub">Todavía no tienes fondos registrados</div></div></div>
+    <div class="callout">Cuando compres tu primer fondo, apúntalo en el Excel › <b>Mis fondos</b> › tabla 2 «Registro de compras»: <b>Fecha</b>, <b>Producto</b> (desplegable), <b>Importe</b>, <b>Precio/VL</b> al que te lo compraron, <b>Comisión</b> y <b>Operación</b> = Compra. El resto se rellena solo. Sube el Excel a Drive y aquí verás cada fondo, lo que has puesto, lo que vale, cuánto ganas y cuánto le falta para su peso objetivo.</div>
+    <div class="small mt">El reparto de la compra de cada mes (Mercados) ya tiene en cuenta lo que vale cada fondo: va primero al que está más por debajo de su peso.</div></div>`;
+  return `<div class="card flush mt"><div class="chead"><div><h2>Tus fondos indexados${liveDot(F.list.some(f => f.live))}</h2><div class="sub">Aportado ${eur(F.aport)} · valor ${eur(F.valor)} · <span class="${cls(F.gan)}">${eurS(F.gan)} (${pctS(F.rent)})</span> · hoy <span class="${cls(F.hoyE)}">${eurS(F.hoyE, 2)}</span></div></div></div>
+    <div class="tbl"><table><thead><tr><th>Fondo</th><th class="n">Hoy</th><th class="n">Rentab.</th><th class="n">Ganancia</th><th class="n">Peso / objetivo</th><th class="n">Valor</th><th class="n">Aportado</th></tr></thead><tbody>
+    ${F.list.sort((a, b) => b.valor - a.valor).map(f => { const o = obj[norm(f.indice || '')];
+      return `<tr><td><div class="nm" style="font-weight:600">${esc(f.prod)}</div><div class="small">${esc(f.indice || '')}${f.isin ? ' · ' + esc(f.isin) : ''} · ${nf2.format(f.part)} part.</div></td>
+        <td class="n"><b class="${cls(f.hoy)}">${pctS(f.hoy, 2)}</b><div class="small ${cls(f.hoyE)}">${eurS(f.hoyE, 2)}</div></td><td class="n">${delta(f.rent)}</td><td class="n ${cls(f.gan)}">${eurS(f.gan)}</td>
+        <td class="n">${pct(f.peso, 1)}${isNum(o) ? ` <span class="small">/ ${pct(o, 0)}</span>` : ''}</td><td class="n">${eur(f.valor)}</td><td class="n">${eur(f.aport)}</td></tr>`; }).join('')}
+    </tbody></table></div>
+    <div class="small" style="padding:10px 20px 16px">Los fondos dan su precio (valor liquidativo) una vez al día. ${F.list.some(f => f.live) ? 'Entre medias, la app estima su valor con el ETF que sigue el mismo índice.' : 'Valor según tu Excel.'}</div></div>`;
 }
 // Reparto por sector, país o divisa con el valor de hoy (máx. 7 colores + «Otros»)
 function repItems() {
@@ -1891,7 +1938,8 @@ const stPill = e => `<span class="pill"><span class="dot" style="background:var(
 function patMercado() {
   const G = GASTOS; if (!G || !G.pat.length) return null;
   const last = G.pat[G.pat.length - 1], prev = G.pat[G.pat.length - 2];
-  const plus = DATA && V.C && isNum(V.C.valor) && isNum(V.C.coste) ? V.C.valor - V.C.coste : 0;
+  // plusvalía de tus acciones + ganancia de tus fondos (en el Excel de gastos ambos están a coste)
+  const plus = (DATA && V.C && isNum(V.C.valor) && isNum(V.C.coste) ? V.C.valor - V.C.coste : 0) + (V.F && isNum(V.F.gan) ? V.F.gan : 0);
   const base = isNum(last.tcd) ? last.tcd : last.total;
   const prevY = G.anual.find(a => a.y === new Date().getFullYear() - 1);
   return { last, prev, plus, base, total: base + plus, live: !!(DATA && V.live), mesVar: prev && isNum(prev.tcd) ? base - prev.tcd : null, anioVar: prevY && isNum(prevY.pat) ? base - prevY.pat : null, anioRef: prevY };
