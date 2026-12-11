@@ -700,7 +700,7 @@ window.logoFail = img => {
 function indexSeg() { derive(); }
 
 /* ================= conexiones: Google Drive (fase 1) + servidor (fases 2 y 3) ================= */
-let CONN = { drive: '', worker: '', key: '', moveAlert: 0.04 };
+let CONN = { drive: '', worker: '', key: '', moveAlert: 0.03, portfolioAlert: 0.015 };
 try { Object.assign(CONN, JSON.parse(localStorage.getItem('micartera.conn') || '{}')); } catch (e) {}
 async function saveConn() { try { localStorage.setItem('micartera.conn', JSON.stringify(CONN)); } catch (e) {} await idb.set('conn', CONN); }
 const wurl = p => CONN.worker.trim().replace(/\/+$/, '') + p;
@@ -1078,9 +1078,30 @@ function derive() {
 }
 async function refreshLive() {
   if (!CONN.worker || !CONN.key || !DATA) return;
-  try { LIVE = await api('/api/quotes?s=' + encodeURIComponent(liveSymbols().join(','))); LIVE_AT = Date.now(); LIVE_ERR = ''; await Promise.all([loadDaily(), loadMeta52()]); PROY_CACHE = null; derive(); softRender(); }
+  try { LIVE = await api('/api/quotes?s=' + encodeURIComponent(liveSymbols().join(','))); LIVE_AT = Date.now(); LIVE_ERR = ''; await Promise.all([loadDaily(), loadMeta52()]); PROY_CACHE = null; derive(); softRender(); checkMoves(); }
   catch (e) { LIVE_ERR = e.message; }
   liveLabel();
+}
+/* Avisos de movimientos fuertes del día (acciones, fondos y cartera), con la app abierta.
+   Avisa al pasar el umbral y otra vez cada vez que el movimiento llega al siguiente múltiplo (p. ej. 3 %, 6 %, 9 %). */
+async function checkMoves() {
+  if (!DATA || !LIVE_AT) return;
+  const day = new Date().toISOString().slice(0, 10), mv = CONN.moveAlert || 0.03, pa = CONN.portfolioAlert || 0.015, fa = CONN.fundAlert || 0.015;
+  let st = {}; try { st = JSON.parse(localStorage.getItem('mc-moves') || '{}'); } catch (e) {}
+  if (st.day !== day) st = { day, lv: {} };
+  const out = [], sg = x => (x >= 0 ? '+' : '') + pct(x, 1), arrow = x => x >= 0 ? '📈' : '📉';
+  const check = (id, x, thr, mk) => {
+    if (!isNum(x) || !thr) return; const lv = Math.floor(Math.abs(x) / thr) * Math.sign(x), prev = st.lv[id] || 0;
+    if (lv && (Math.sign(lv) !== Math.sign(prev) || Math.abs(lv) > Math.abs(prev))) { out.push(mk(Math.abs(lv) > 1)); st.lv[id] = lv; }
+  };
+  (V.pos || []).filter(p => p.live && isNum(p.acc) && p.acc > 0).forEach(p => check('a-' + p.tk, p.hoy, mv, more => ({ kind: 'movimiento', tk: p.tk, prio: 3,
+    title: `${arrow(p.hoy)} ${p.emp || p.tk} ${sg(p.hoy)} hoy${more ? ' (sigue moviéndose)' : ''}`, body: `${p.hoyE >= 0 ? 'Ganas' : 'Pierdes'} ${eur(Math.abs(p.hoyE || 0))} hoy · precio ${isNum(p.precio) ? p.precio.toLocaleString('es-ES', { maximumFractionDigits: 2 }) : '—'} · tu peso ${pct(p.peso || 0, 0)}` })));
+  ((V.F && V.F.list) || []).filter(f => f.live).forEach(f => check('f-' + (f.indice || f.prod), f.hoy, fa, more => ({ kind: 'fondo', tk: '', prio: 2,
+    title: `${arrow(f.hoy)} Tu fondo ${f.indice || f.prod} ${sg(f.hoy)} hoy${more ? ' (sigue moviéndose)' : ''}`, body: `≈ ${f.hoyE >= 0 ? '+' : '−'}${eur(Math.abs(f.hoyE || 0))} hoy (estimado con el ETF del mismo índice) · valor ≈ ${eur(f.valor)}` })));
+  const C = V.C || {}; check('cartera', C.rentHoy, pa, more => ({ kind: 'cartera', tk: '', prio: 4,
+    title: `${arrow(C.rentHoy)} Tu cartera de acciones ${sg(C.rentHoy)} hoy${more ? ' (sigue moviéndose)' : ''}`, body: `${C.hoy >= 0 ? 'Ganas' : 'Pierdes'} ${eur(Math.abs(C.hoy || 0))} hoy · valor ${eur(C.valor)}` }));
+  try { localStorage.setItem('mc-moves', JSON.stringify(st)); } catch (e) {}
+  if (out.length) await handleAvisos(out.sort((a, b) => b.prio - a.prio));
 }
 function startLive() {
   clearInterval(LIVE_T);
@@ -1126,7 +1147,7 @@ async function postState(force) {
     .map(s => ({ tk: s['Ticker'], sym: symbolFor(s['Ticker']), emp: s['Empresa'], entrada: s['Entrada aceptable'], cur: CUR[s['Divisa']] || s['Divisa'], rentab: s['Rentab. viva'], enCartera: held.has(s['Ticker']) }));
   const excl = DATA.cartera.excl || [], div = DATA.cartera.divCobrados || 0;
   const divSin = div - DATA.pos.filter(p => excl.includes(p.tk)).reduce((a, p) => a + (p.cobrado || 0), 0);
-  try { await api('/api/state', { method: 'POST', body: JSON.stringify({ positions, watch, reminders: genReminders(DATA), moveAlert: CONN.moveAlert || 0.04, portfolioAlert: 0.02, excl, divCobrados: div, divCobradosSin: divSin, resumenDiario: CONN.daily !== false }) }); STATE_AT = Date.now(); STATE_MOD = META && META.mod; } catch (e) { console.warn('estado', e); }
+  try { await api('/api/state', { method: 'POST', body: JSON.stringify({ positions, watch, reminders: genReminders(DATA), moveAlert: CONN.moveAlert || 0.03, portfolioAlert: CONN.portfolioAlert || 0.015, funds: ((V && V.F && V.F.list) || []).filter(f => etfSym(f.etf)).map(f => ({ name: f.indice || f.prod, prod: f.prod, sym: etfSym(f.etf), valor: f.valor, aport: f.aport })), fundAlert: CONN.fundAlert || 0.015, excl, divCobrados: div, divCobradosSin: divSin, resumenDiario: CONN.daily !== false }) }); STATE_AT = Date.now(); STATE_MOD = META && META.mod; } catch (e) { console.warn('estado', e); }
 }
 
 /* ================= evolución: cierres del Excel + cierres diarios que guarda el servidor ================= */
@@ -1210,7 +1231,7 @@ async function loadHist(force) {
   const day = new Date().toISOString().slice(0, 10);
   if (!HIST) try { const c = JSON.parse(localStorage.getItem('mc-hist') || 'null'); if (c && c.pts) HIST = c; } catch (e) {}
   const f0 = Math.min(...DATA.ops.map(o => o.f).filter(isNum)), yrs = (Date.now() / 86400000 + 25569 - f0) / 365, range = yrs < 0.95 ? '1y' : yrs < 1.9 ? '2y' : '5y';
-  const syms = [...new Set([...DATA.ops.map(o => symbolFor(o.tk)), 'EURUSD=X', 'GBPEUR=X', ...((V.F && V.F.list) || []).map(f => f.etf).filter(Boolean)])].filter(Boolean);
+  const syms = [...new Set([...DATA.ops.map(o => symbolFor(o.tk)), 'EURUSD=X', 'GBPEUR=X', ...((V.F && V.F.list) || []).map(f => etfSym(f.etf)).filter(Boolean)])].filter(Boolean);
   if (!force && HIST && HIST.day === day && HIST.range === range && syms.every(x => HIST.pts[x])) return;
   HIST_LOADING = true; const pts = {}, queue = [...syms];
   await Promise.all([0, 1, 2, 3].map(async () => { while (queue.length) { const x = queue.shift(); try { const h = await api('/api/history?s=' + encodeURIComponent(x) + '&range=' + range); if (h && h.pts && h.pts.length) pts[x] = h.pts.filter(q => isNum(q[1])); } catch (e) { console.warn('histórico', x, e); } } }));
@@ -1232,7 +1253,7 @@ function evoDaily() {
   const today = toS(Date.now()), D = [...days].filter(d => d < today).sort((a, b) => a - b);
   // compras y ventas acumuladas con coste medio (lo invertido en lo que tienes)
   const st = {}, snaps = []; let k = 0;
-  const fr = (DATA.fondosRows || []).filter(r => isNum(r.f) && isNum(r.imp)).sort((a, b) => a.f - b.f), etfOf = {}; ((V.F && V.F.list) || []).forEach(f => etfOf[f.prod] = f.etf);
+  const fr = (DATA.fondosRows || []).filter(r => isNum(r.f) && isNum(r.imp)).sort((a, b) => a.f - b.f), etfOf = {}; ((V.F && V.F.list) || []).forEach(f => etfOf[f.prod] = etfSym(f.etf));
   for (const d of D) {
     while (k < ops.length && ops[k].f <= d) { const o = ops[k++], x = st[o.tk] || (st[o.tk] = { u: 0, c: 0 }); if (/venta/i.test(o.tipo || '')) { const avg = x.u ? x.c / x.u : 0; x.c -= avg * o.acc; x.u -= o.acc; if (x.u < 1e-9) { x.u = 0; x.c = 0; } } else { x.u += o.acc; x.c += o.eur || 0; } }
     const t = toT(d); let acc = 0, accS = 0, inv = 0, invS = 0, ok = true;
@@ -2160,7 +2181,7 @@ function afterGastos() {
 /* ================= panel de conexiones ================= */
 function openAjustes() { UI.ficha = null; UI.panel = 'ajustes'; renderAjustes(); document.getElementById('drawer').classList.add('on'); document.getElementById('scrim').classList.add('on'); }
 function renderAjustes() {
-  const dr = document.getElementById('drawer'), mv = CONN.moveAlert || 0.04;
+  const dr = document.getElementById('drawer'), mv = CONN.moveAlert || 0.03, pa = CONN.portfolioAlert || 0.015, fa = CONN.fundAlert || 0.015;
   dr.innerHTML = `
   <div class="dhead"><div class="logo lg" style="background:var(--accent-bg);border:0;color:var(--accent);font-size:24px">⚙️</div>
     <div style="flex:1"><h3>Conexiones</h3><div class="small">Google Drive, precios en vivo y alertas. Todo gratuito.</div></div><button class="btn icon" data-close aria-label="Cerrar">✕</button></div>
@@ -2173,7 +2194,9 @@ function renderAjustes() {
       <div id="cDriveMsg"></div><button class="btn mt" id="cDriveTest">Probar</button></div>
     <div class="card mt"><h2 style="margin:0;font-size:15px">2 · Servidor: precios en vivo</h2><div class="small">Precios cada minuto, mercados, comparación con el MSCI World y vigilancia 24/7</div>
       <div class="field"><label for="cWorker">URL de tu Worker de Cloudflare</label><input id="cWorker" placeholder="https://micartera.TU-USUARIO.workers.dev" value="${esc(CONN.worker)}"></div>
-      <div class="field"><label for="cMove">Avisarme si una de mis acciones se mueve en el día más de</label><select id="cMove">${[0.03, 0.04, 0.05, 0.07, 0.1].map(v => `<option value="${v}" ${v === mv ? 'selected' : ''}>${pct(v, 0)}</option>`).join('')}</select></div>
+      <div class="field"><label for="cMove">Avisarme si una de mis acciones se mueve en el día más de</label><select id="cMove">${[0.015, 0.02, 0.025, 0.03, 0.04, 0.05, 0.07].map(v => `<option value="${v}" ${v === mv ? 'selected' : ''}>${pct(v, 1)}</option>`).join('')}</select></div>
+      <div class="field"><label for="cPort">Avisarme si mi cartera entera se mueve en el día más de</label><select id="cPort">${[0.0075, 0.01, 0.015, 0.02, 0.03].map(v => `<option value="${v}" ${v === pa ? 'selected' : ''}>${pct(v, 2)}</option>`).join('')}</select></div>
+      <div class="field"><label for="cFund">Avisarme si uno de mis fondos (por su índice) se mueve en el día más de</label><select id="cFund">${[0.01, 0.015, 0.02, 0.03].map(v => `<option value="${v}" ${v === fa ? 'selected' : ''}>${pct(v, 1)}</option>`).join('')}</select></div>
       <div class="field"><label for="cDaily">Resumen del día a las 22:00 (lunes a viernes)</label><select id="cDaily"><option value="1" ${CONN.daily !== false ? 'selected' : ''}>Sí, mándamelo</option><option value="0" ${CONN.daily === false ? 'selected' : ''}>No</option></select></div><div id="cWorkerMsg"></div><button class="btn mt" id="cWorkerTest">Probar</button></div>
     <button class="btn primary" id="cSave" style="width:100%;justify-content:center;margin-top:16px;padding:11px">Guardar y conectar</button>
     <div class="card mt"><h2 style="margin:0;font-size:15px">3 · Alertas al instante en este dispositivo</h2><div class="small">Te llegan aunque la app esté cerrada: empresas que bajan de su precio de entrada, movimientos fuertes de tus acciones o de tu cartera, y los recordatorios de tu plan a su hora.</div>
@@ -2181,7 +2204,7 @@ function renderAjustes() {
   </div>`;
   const $ = id => document.getElementById(id);
   const msg = (id, ok, t) => { $(id).innerHTML = `<div class="${ok ? 'ok-msg' : 'bad-msg'}">${ok ? '✅ ' : '❌ '}${esc(t)}</div>`; };
-  const read = () => { CONN.key = $('cKey').value.trim(); CONN.drive = $('cDrive').value.trim(); CONN.worker = $('cWorker').value.trim(); CONN.moveAlert = +$('cMove').value; CONN.daily = $('cDaily').value === '1'; };
+  const read = () => { CONN.key = $('cKey').value.trim(); CONN.drive = $('cDrive').value.trim(); CONN.worker = $('cWorker').value.trim(); CONN.moveAlert = +$('cMove').value; CONN.portfolioAlert = +$('cPort').value; CONN.fundAlert = +$('cFund').value; CONN.daily = $('cDaily').value === '1'; };
   const check = () => { if (CONN.drive && !/^https:\/\/script\.google\.com\/.+\/exec/.test(CONN.drive)) throw new Error('La URL de Google debe empezar por https://script.google.com/ y terminar en /exec'); if (CONN.worker && !/^https:\/\//.test(CONN.worker)) throw new Error('La URL del Worker debe empezar por https://'); if ((CONN.drive || CONN.worker) && !CONN.key) throw new Error('Falta la clave'); };
   $('cDriveTest').onclick = async () => { read(); try { check(); if (!CONN.drive) throw new Error('Pega primero la URL'); $('cDriveMsg').innerHTML = '<div class="small mt">Probando…</div>'; const m = await driveMeta(); msg('cDriveMsg', true, `Encontrado: ${m.name} · ${Math.round(m.size / 1024)} KB · guardado ${new Date(m.modified).toLocaleString('es-ES')}`); } catch (e) { msg('cDriveMsg', false, e.message === 'Failed to fetch' ? 'No responde. Revisa que la URL sea la de la implementación (/exec) y que el acceso sea «Cualquier usuario».' : e.message); } };
   $('cWorkerTest').onclick = async () => { read(); try { check(); if (!CONN.worker) throw new Error('Pega primero la URL'); $('cWorkerMsg').innerHTML = '<div class="small mt">Probando…</div>'; const h = await api('/api/health'); const q = await api('/api/quotes?s=' + encodeURIComponent('^IBEX,AENA.MC')); const ib = q['^IBEX']; msg('cWorkerMsg', true, `Servidor OK · IBEX 35 ${ib && ib.p ? nf0.format(ib.p) : '—'} · ${h.dispositivos} dispositivo(s) con alertas${h.estado ? ' · vigilando ' + (h.estado.posiciones + h.estado.vigiladas) + ' valores' : ''}`); } catch (e) { msg('cWorkerMsg', false, e.message === 'Failed to fetch' ? 'No responde. Revisa la URL del Worker.' : e.message); } };
