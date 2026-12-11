@@ -1199,7 +1199,51 @@ let BENCH = null, BENCH_LOADING = false;
 async function loadBench() {
   if (BENCH || BENCH_LOADING || !CONN.worker || !CONN.key) return; BENCH_LOADING = true;
   try { const h = await api('/api/history?s=EUNL.DE&range=5y'); if (h.pts && h.pts.length) { BENCH = h; if (UI.tab === 'resumen') softRender(); } } catch (e) { console.warn('índice', e); }
-  BENCH_LOADING = false;
+  BENCH_LOADING = false; loadHist();
+}
+/* ================= histórico diario de tu cartera =================
+   Cierre de cada día de cada acción (servidor) × las acciones que tenías ese día → valor diario.
+   Se guarda en el navegador y se vuelve a pedir una vez al día. */
+let HIST = null, HIST_LOADING = false, EVOD = null;
+async function loadHist(force) {
+  if (HIST_LOADING || !CONN.worker || !CONN.key || !DATA || !(DATA.ops || []).length) return;
+  const day = new Date().toISOString().slice(0, 10);
+  if (!HIST) try { const c = JSON.parse(localStorage.getItem('mc-hist') || 'null'); if (c && c.pts) HIST = c; } catch (e) {}
+  const f0 = Math.min(...DATA.ops.map(o => o.f).filter(isNum)), yrs = (Date.now() / 86400000 + 25569 - f0) / 365, range = yrs < 0.95 ? '1y' : yrs < 1.9 ? '2y' : '5y';
+  const syms = [...new Set([...DATA.ops.map(o => symbolFor(o.tk)), 'EURUSD=X', 'GBPEUR=X', ...((V.F && V.F.list) || []).map(f => f.etf).filter(Boolean)])].filter(Boolean);
+  if (!force && HIST && HIST.day === day && HIST.range === range && syms.every(x => HIST.pts[x])) return;
+  HIST_LOADING = true; const pts = {}, queue = [...syms];
+  await Promise.all([0, 1, 2, 3].map(async () => { while (queue.length) { const x = queue.shift(); try { const h = await api('/api/history?s=' + encodeURIComponent(x) + '&range=' + range); if (h && h.pts && h.pts.length) pts[x] = h.pts.filter(q => isNum(q[1])); } catch (e) { console.warn('histórico', x, e); } } }));
+  HIST_LOADING = false;
+  if (Object.keys(pts).length) { HIST = { day, range, pts }; EVOD = null; try { localStorage.setItem('mc-hist', JSON.stringify(HIST)); } catch (e) {} if (UI.tab === 'resumen') softRender(); }
+}
+// Serie diaria: acciones (con y sin las excluidas), lo invertido en ellas, fondos y dividendos acumulados
+function evoDaily() {
+  if (!HIST || !HIST.pts || !DATA || !(DATA.ops || []).length) return null;
+  if (EVOD && EVOD.at === LIVE_AT && EVOD.src === DATA) return EVOD.E;
+  const H = HIST.pts, ex = AIRX(), ops = [...DATA.ops].filter(o => isNum(o.f) && isNum(o.acc)).sort((a, b) => a.f - b.f);
+  const cur = {}; DATA.pos.forEach(p => cur[p.tk] = p.div); ops.forEach(o => { if (!cur[o.tk]) cur[o.tk] = o.div; });
+  const fxAt = (c, t) => { if (!c || c === 'EUR') return 1; if (c === 'USD') { const u = H['EURUSD=X']; return u && u.length ? 1 / priceAt(u, t) : fxEur('USD'); } const g = H['GBPEUR=X'], r = g && g.length ? priceAt(g, t) : (fxEur('GBP') || null); return r == null ? null : c === 'GBX' ? r / 100 : r; };
+  const toS = t => Math.floor(t / 86400000) + 25569, toT = f => (f - 25569) * 86400000;
+  // días de cotización desde la primera compra (unión de las fechas de tus acciones)
+  const f0 = ops[0].f, days = new Set();
+  ops.forEach(o => (H[symbolFor(o.tk)] || []).forEach(q => { const d = toS(q[0]); if (d >= f0) days.add(d); }));
+  if (!days.size) return null;
+  const today = toS(Date.now()), D = [...days].filter(d => d < today).sort((a, b) => a - b);
+  // compras y ventas acumuladas con coste medio (lo invertido en lo que tienes)
+  const st = {}, snaps = []; let k = 0;
+  const fr = (DATA.fondosRows || []).filter(r => isNum(r.f) && isNum(r.imp)).sort((a, b) => a.f - b.f), etfOf = {}; ((V.F && V.F.list) || []).forEach(f => etfOf[f.prod] = f.etf);
+  for (const d of D) {
+    while (k < ops.length && ops[k].f <= d) { const o = ops[k++], x = st[o.tk] || (st[o.tk] = { u: 0, c: 0 }); if (/venta/i.test(o.tipo || '')) { const avg = x.u ? x.c / x.u : 0; x.c -= avg * o.acc; x.u -= o.acc; if (x.u < 1e-9) { x.u = 0; x.c = 0; } } else { x.u += o.acc; x.c += o.eur || 0; } }
+    const t = toT(d); let acc = 0, accS = 0, inv = 0, invS = 0, ok = true;
+    for (const tk in st) { const x = st[tk]; if (!x.u) continue; const pts = H[symbolFor(tk)], fx = fxAt(cur[tk], t); if (!pts || !pts.length || !fx) { ok = false; continue; } const v = x.u * priceAt(pts, t) * fx; acc += v; inv += x.c; if (!ex.includes(tk)) { accS += v; invS += x.c; } }
+    let fv = 0, fi = 0; fr.forEach(r => { if (r.f > d) return; fi += r.imp; const e = H[etfOf[r.prod]]; fv += !/pendiente/i.test(String(r.estado || '')) && e && e.length ? r.imp * priceAt(e, t) / priceAt(e, toT(r.f)) : r.imp; });
+    if (ok) snaps.push({ f: d, acc, invAcc: inv, valSin: accS, invSin: invS, fondos: fv, fondosInv: fi, div: divAt(d, []), divSin: divAt(d, ex), daily: true });
+  }
+  // hoy, con los precios en vivo
+  const S = cartV(true), F = V.F || { valor: 0, aport: 0 };
+  snaps.push({ f: today, acc: V.C.valor, invAcc: V.C.coste, valSin: S.C.valor, invSin: S.C.coste, fondos: F.valor || 0, fondosInv: F.aport || 0, div: divAt(today, []), divSin: divAt(today, ex), daily: true, hoy: true });
+  const E = snaps.length > 20 ? snaps : null; EVOD = { at: LIVE_AT, src: DATA, E }; return E;
 }
 function priceAt(pts, t) { if (t <= pts[0][0]) return pts[0][1]; let lo = 0, hi = pts.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (pts[m][0] <= t + 43200000) lo = m; else hi = m - 1; } return pts[lo][1]; }
 function benchUnitsAt(t, ex = []) { const pts = BENCH.pts; let u = 0; for (const o of DATA.ops || []) { if (!isNum(o.eur) || ex.includes(o.tk)) continue; const to = +localDay(o.f); if (to > t) continue; const p = priceAt(pts, to); u += /venta/i.test(o.tipo || '') ? -o.eur / p : o.eur / p; } return u; }
@@ -1465,14 +1509,14 @@ function viewResumen() {
   ${(() => { const A = cartV(), Ta = A.T, Ca = A.C; return `<div class="chead mt" style="margin-bottom:10px;align-items:center"><div><h2>Tu inversión</h2><div class="sub">${A.sin ? 'Sin Airbus' : 'Con Airbus'}</div></div>${airSeg()}</div>
   <div class="grid g4">
     ${kpi('Invertido en bolsa', eur(Ta.valor), 'aportado ' + eur(Ta.aportado))}
-    ${kpi('Ganancia total', `<span class="${cls(Ta.ganancia)}">${eurS(Ta.ganancia)}</span>`, delta(Ta.rent) + ' con dividendos')}
+    ${kpi('Ganancia total · con dividendos', `<span class="${cls(Ta.ganancia)}">${eurS(Ta.ganancia)}</span>`, delta(Ta.rent) + ' sobre lo aportado')}
     ${kpi('Tu cartera hoy' + liveDot(V.live), `<span class="${cls(Ca.hoy)}">${eurS(Ca.hoy)}</span>`, delta(Ca.rentHoy, 2) + ' en el día')}
     ${kpi('Dividendos al año (est.)', eur(Ca.divAnual), pct(Ca.rentCoste, 2) + ' sobre lo pagado')}
   </div>`; })()}
   <div class="grid g3 mt">
     <div class="card span2">
-      <div class="chead"><div><h2>Evolución de la inversión</h2><div class="sub">Valor frente a lo aportado, cierre de cada mes${SINAIR() ? ' · sin Airbus' : ''}</div></div>${airSeg()}</div>
-        <div class="legend" style="margin-bottom:8px"><span><i style="background:var(--s1)"></i>Valor</span><span><i style="background:var(--ink-3)"></i>Invertido</span></div>
+      <div class="chead"><div><h2>Evolución de la inversión</h2><div class="sub">Valor de acciones y fondos frente a lo aportado, <b>sin dividendos</b> · cierre de cada ${evoDaily() ? 'día' : 'mes'}${SINAIR() ? ' · sin Airbus' : ''}</div></div>${airSeg()}</div>
+        <div class="legend" style="margin-bottom:8px"><span><i style="background:var(--s1)"></i>Valor (sin dividendos)</span><span><i style="background:var(--ink-3)"></i>Invertido</span></div>
       <div class="chart" id="evoChart"></div>
     </div>
     <div class="card"><div class="chead"><div><h2>Lo que más se mueve hoy</h2><div class="sub">De tu cartera</div></div></div>
@@ -1483,11 +1527,11 @@ function viewResumen() {
   ${(() => { const S = cartV(true), bc = benchmark(), bs = benchmark(S.ex), r = (bm, inv) => bm && inv ? (bm.val - inv) / inv : null, mc = r(bc, C.coste), ms = r(bs, S.C.coste);
     return `<div class="card mt"><div class="chead"><div><h2>Dependencia de Airbus</h2><div class="sub">${esc(C.sinAir.nota || '')}</div></div></div>
       <div class="grid g3" style="gap:12px">
-        <div class="card kpi sm" style="box-shadow:none;background:var(--surface-2)"><div class="l">Rentab. total con Airbus</div><div class="v ${cls(C.rentTotal)}">${pctS(C.rentTotal)}</div></div>
-        <div class="card kpi sm" style="box-shadow:none;background:var(--surface-2)"><div class="l">Sin Airbus</div><div class="v ${cls(S.C.rentTotal)}">${pctS(S.C.rentTotal)}</div></div>
-        <div class="card kpi sm" style="box-shadow:none;background:var(--surface-2)"><div class="l">MSCI World · mismo dinero y fechas</div><div class="v ${cls(mc)}">${bc ? pctS(mc) : '—'}</div><div class="f">${bs ? `con tu dinero sin Airbus: <b class="${cls(ms)}">${pctS(ms)}</b>` : CONN.worker ? 'Cargando el histórico…' : 'Conecta el servidor (⚙️)'}</div></div>
+        <div class="card kpi sm" style="box-shadow:none;background:var(--surface-2)"><div class="l">Con Airbus · con dividendos</div><div class="v ${cls(C.rentTotal)}">${pctS(C.rentTotal)}</div></div>
+        <div class="card kpi sm" style="box-shadow:none;background:var(--surface-2)"><div class="l">Sin Airbus · con dividendos</div><div class="v ${cls(S.C.rentTotal)}">${pctS(S.C.rentTotal)}</div></div>
+        <div class="card kpi sm" style="box-shadow:none;background:var(--surface-2)"><div class="l">MSCI World · mismo dinero y fechas · dividendos reinvertidos</div><div class="v ${cls(mc)}">${bc ? pctS(mc) : '—'}</div><div class="f">${bs ? `con tu dinero sin Airbus: <b class="${cls(ms)}">${pctS(ms)}</b>` : CONN.worker ? 'Cargando el histórico…' : 'Conecta el servidor (⚙️)'}</div></div>
       </div>
-      ${bs && isNum(S.C.rentTotal) && isNum(ms) ? `<div class="callout mt ${S.C.rentTotal >= ms ? '' : 'warn'}">${S.C.rentTotal >= ms ? '🏆 Sin Airbus también le ganas al MSCI World' : 'Sin Airbus, el MSCI World te gana'} (${pctS(S.C.rentTotal)} frente a ${pctS(ms)}).</div>` : ''}
+      ${bs && isNum(S.C.rentTotal) && isNum(ms) ? `<div class="callout mt ${S.C.rentTotal >= ms ? '' : 'warn'}">${S.C.rentTotal >= ms ? '🏆 Sin Airbus también le ganas al MSCI World' : 'Sin Airbus, el MSCI World te gana'} (${pctS(S.C.rentTotal)} con dividendos frente a ${pctS(ms)}).</div>` : ''}
       <div class="callout mt">Fondos/ETFs: <b>${pct(T.pesoFondos, 0)}</b> de tu inversión · objetivo <b>${pct(P.objIndex, 0)}</b></div>
     </div>`; })()}`;
 }
@@ -1498,16 +1542,16 @@ function perfCard() {
   const bmG = bm ? bm.val - inv : null, diff = bm ? tu - bmG : null, lab = A.sin ? 'Tus acciones sin Airbus' : 'Tus acciones';
   return `<div class="grid g3 mt">
     <div class="card"><div class="chead"><div><h2>Tu rentabilidad</h2><div class="sub">${lab} desde ${fmtDate(Math.round(pf.start / 86400000) + 25569)} (${meses} meses)</div></div>${airSeg()}</div>
-      <div class="kpi"><div class="l">TIR anualizada (la medida profesional)</div><div class="v ${cls(pf.tir)}">${pctS(pf.tir)}</div>
+      <div class="kpi"><div class="l">TIR anualizada, con dividendos (la medida profesional)</div><div class="v ${cls(pf.tir)}">${pctS(pf.tir)}</div>
       <div class="f">${pf.years < 1 ? 'Con menos de un año, el dato anualizado exagera. ' : ''}Tiene en cuenta cuándo pusiste cada euro y los dividendos cobrados.</div></div>
       <div class="facts mt" style="grid-template-columns:1fr 1fr">
         <div><div class="l">Tu ganancia (con dividendos)</div><div class="v ${cls(tu)}">${eurS(tu)}</div></div>
-        <div><div class="l">En el MSCI World</div><div class="v ${cls(bmG)}">${bm ? eurS(bmG) : '—'}</div></div>
+        <div><div class="l">En el MSCI World (dividendos reinvertidos)</div><div class="v ${cls(bmG)}">${bm ? eurS(bmG) : '—'}</div></div>
       </div>
       ${bm ? `<div class="callout mt ${diff >= 0 ? '' : 'warn'}">${diff >= 0 ? '🏆 Le ganas al índice por <b>' + eur(diff) + '</b>' : 'El índice te gana por <b>' + eur(-diff) + '</b>'}. Comparado con haber comprado el ETF iShares Core MSCI World (EUNL) los mismos días y con las mismas cantidades${A.sin ? ' (sin las compras de Airbus)' : ''}.</div>` : `<div class="small mt">${CONN.worker ? 'Cargando el histórico del MSCI World…' : 'Conecta el servidor (⚙️) para compararte con el MSCI World.'}</div>`}
     </div>
-    <div class="card span2"><div class="chead"><div><h2>Tú contra el índice</h2><div class="sub">Valor de ${A.sin ? 'tus acciones sin Airbus' : 'tus acciones'} + dividendos cobrados, frente al mismo dinero invertido en el MSCI World</div></div>${airSeg()}</div>
-      <div class="legend" style="margin-bottom:8px"><span><i style="background:var(--s1)"></i>Tu cartera${A.sin ? ' sin Airbus' : ''}</span>${bm ? '<span><i style="background:var(--s2)"></i>MSCI World</span>' : ''}<span><i style="background:var(--ink-3)"></i>Invertido</span></div>
+    <div class="card span2"><div class="chead"><div><h2>Tú contra el índice</h2><div class="sub">Valor de ${A.sin ? 'tus acciones sin Airbus' : 'tus acciones'} <b>con los dividendos cobrados</b>, frente al mismo dinero invertido en el MSCI World · cierre de cada ${evoDaily() ? 'día' : 'mes'}</div></div>${airSeg()}</div>
+      <div class="legend" style="margin-bottom:8px"><span><i style="background:var(--s1)"></i>Tu cartera${A.sin ? ' sin Airbus' : ''} (con dividendos)</span>${bm ? '<span><i style="background:var(--s2)"></i>MSCI World (dividendos reinvertidos)</span>' : ''}<span><i style="background:var(--ink-3)"></i>Invertido</span></div>
       <div class="chart" id="benchChart"></div></div>
   </div>`;
 }
@@ -1515,16 +1559,21 @@ function afterResumen() {
   const E = evoMerged(); if (!E.length) return;
   const bm = benchmark(cartV().ex), bc = document.getElementById('benchChart');
   if (bc) {
-    const A = cartV(), sinOk = A.sin && E.every(e => isNum(e.valSin) && isNum(e.invSin));
-    const series = [{ name: A.sin ? 'Tu cartera sin Airbus' : 'Tu cartera', color: '--s1', values: sinOk ? E.map(e => e.valSin + divAt(e.f, A.ex)) : E.map(e => (e.acc ?? e.valor) + (e.div || 0)) }];
-    if (bm) series.push({ name: 'MSCI World', color: '--s2', values: bm.series });
-    series.push({ name: 'Invertido', color: '--ink-3', values: sinOk ? E.map(e => e.invSin) : E.map(e => e.invAcc ?? e.invertido), dash: true });
-    lineChart(bc, { labels: E.map(evoLabel), series, height: 230, tipTitle: i => fmtDate(E[i].f) });
+    const A = cartV(), ED = evoDaily(), sinOk = A.sin && E.every(e => isNum(e.valSin) && isNum(e.invSin));
+    const toT = f => (f - 25569) * 86400000, GB = ED || E;
+    const series = [{ name: (A.sin ? 'Tu cartera sin Airbus' : 'Tu cartera') + ' (con dividendos)', color: '--s1', values: ED ? ED.map(e => A.sin ? e.valSin + e.divSin : e.acc + e.div) : sinOk ? E.map(e => e.valSin + divAt(e.f, A.ex)) : E.map(e => (e.acc ?? e.valor) + (e.div || 0)) }];
+    if (bm) series.push({ name: 'MSCI World (dividendos reinvertidos)', color: '--s2', values: ED ? ED.map(e => benchUnitsAt(toT(e.f), A.ex) * (e.hoy ? ((LIVE['EUNL.DE'] && LIVE['EUNL.DE'].p) || priceAt(BENCH.pts, Date.now())) : priceAt(BENCH.pts, toT(e.f)))) : bm.series });
+    series.push({ name: 'Invertido', color: '--ink-3', values: ED ? ED.map(e => A.sin ? e.invSin : e.invAcc) : sinOk ? E.map(e => e.invSin) : E.map(e => e.invAcc ?? e.invertido), dash: true });
+    lineChart(bc, { labels: GB.map(evoLabel), series, height: 230, tipTitle: i => fmtDate(GB[i].f) + (GB[i].hoy ? ' · en vivo' : '') });
   }
-  // Sin Airbus: al total se le quita lo que pesa Airbus en las acciones (valor e invertido) de cada cierre
-  const sinE = SINAIR() && E.every(e => isNum(e.valSin) && isNum(e.invSin));
-  const ev = E.map(e => sinE ? e.valor - ((e.acc ?? e.valor) - e.valSin) : e.valor), ei = E.map(e => sinE ? e.invertido - ((e.invAcc ?? e.invertido) - e.invSin) : e.invertido);
-  lineChart(document.getElementById('evoChart'), { labels: E.map(evoLabel), series: [{ name: 'Valor', color: '--s1', values: ev, area: true }, { name: 'Invertido', color: '--ink-3', values: ei, dash: true }], tipTitle: i => fmtDate(E[i].f), extra: i => `<div style="margin-top:4px">Ganancia: <b class="${cls(ev[i] - ei[i])}">${eurS(ev[i] - ei[i])}</b> · ${pctS(sinE ? (ei[i] ? ev[i] / ei[i] - 1 : null) : E[i].rent)}</div>` });
+  // Diario (cierres de cada día de tus acciones) si el servidor ya los ha dado; si no, cierre de cada mes del Excel
+  const ED = evoDaily(), SA = SINAIR(); if (!ED && !HIST && !HIST_LOADING) loadHist();
+  let G, ev, ei, ed;
+  if (ED) { G = ED; ev = ED.map(e => (SA ? e.valSin : e.acc) + e.fondos); ei = ED.map(e => (SA ? e.invSin : e.invAcc) + e.fondosInv); ed = ED.map(e => SA ? e.divSin : e.div); }
+  else { const sinE = SA && E.every(e => isNum(e.valSin) && isNum(e.invSin)); G = E;
+    ev = E.map(e => sinE ? e.valor - ((e.acc ?? e.valor) - e.valSin) : e.valor); ei = E.map(e => sinE ? e.invertido - ((e.invAcc ?? e.invertido) - e.invSin) : e.invertido); ed = E.map(e => sinE ? divAt(e.f, AIRX()) : (e.div || 0)); }
+  lineChart(document.getElementById('evoChart'), { labels: G.map(evoLabel), series: [{ name: 'Valor (sin dividendos)', color: '--s1', values: ev, area: true }, { name: 'Invertido', color: '--ink-3', values: ei, dash: true }], tipTitle: i => fmtDate(G[i].f) + (G[i].hoy ? ' · en vivo' : ''),
+    extra: i => `<div style="margin-top:4px">Ganancia sin dividendos: <b class="${cls(ev[i] - ei[i])}">${eurS(ev[i] - ei[i])}</b> · ${pctS(ei[i] ? ev[i] / ei[i] - 1 : null)}</div><div>Con dividendos: <b class="${cls(ev[i] - ei[i] + ed[i])}">${eurS(ev[i] - ei[i] + ed[i])}</b> · ${pctS(ei[i] ? (ev[i] + ed[i]) / ei[i] - 1 : null)}</div>` });
 }
 
 function viewCartera() {
@@ -1538,8 +1587,8 @@ function viewCartera() {
   <div class="grid g4">
     ${kpi('Valor de tus acciones', eur(C.valor), VP.length + ' empresas')}
     ${kpi('Coste', eur(C.coste), 'con comisiones')}
-    ${kpi('Plusvalía', `<span class="${cls(C.plusvalia)}">${eurS(C.plusvalia)}</span>`, delta(C.plusPct))}
-    ${kpi('Rentabilidad total', `<span class="${cls(C.rentTotal)}">${pctS(C.rentTotal)}</span>`, '+ ' + eur(C.divCobrados) + ' en dividendos')}
+    ${kpi('Plusvalía · sin dividendos', `<span class="${cls(C.plusvalia)}">${eurS(C.plusvalia)}</span>`, delta(C.plusPct))}
+    ${kpi('Rentabilidad total · con dividendos', `<span class="${cls(C.rentTotal)}">${pctS(C.rentTotal)}</span>`, 'incluye ' + eur(C.divCobrados) + ' de dividendos')}
   </div>
   <div class="grid g3 mt">
     <div class="card span2"><div class="chead"><div><h2>Mapa de tu cartera${liveDot(V.live)}</h2><div class="sub">Tamaño = lo que pesa cada empresa · color = ${(UI.tmMode || 'hoy') === 'hoy' ? 'cómo va hoy' : 'su plusvalía'} · pulsa para ver la ficha</div></div>
