@@ -238,6 +238,10 @@ tr.click:hover td { background: var(--surface-2); }
 .mkts { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 0; padding: 0; overflow: hidden; }
 .facts.f4 { grid-template-columns: repeat(4, minmax(0,1fr)); }
 @media (max-width: 560px) { .facts.f4 { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+.ytrack { position: relative; height: 14px; margin-top: 6px; border-radius: 7px; background: var(--chip); }
+.ytrack .ymin { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--bad); border-radius: 1px; }
+.ytrack .ymk { position: absolute; top: 2px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--surface); }
+.ytrack .ymk.dia { border-radius: 2px; transform: rotate(45deg) scale(.85); }
 .fold { display: flex; width: 100%; align-items: center; gap: 12px; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .fold .chev { margin-left: auto; color: var(--ink-2); font-size: 18px; transition: transform .2s; }
 .fold[aria-expanded="true"] .chev { transform: rotate(180deg); }
@@ -520,7 +524,8 @@ function parseWorkbook(wb) {
     rows.forEach(o => { const k = o['Producto'], f = by[k] ||= { prod: k, indice: o['Índice'], isin: o['ISIN'], tipo: o['Tipo'], part: 0, aport: 0, valor: 0, pend: 0, precio: null, n: 0, f0: null };
       f.part += isNum(o['Participaciones']) ? o['Participaciones'] : 0; f.aport += isNum(o['Aportación neta (€)']) ? o['Aportación neta (€)'] : 0; f.valor += isNum(o['Valor actual (€)']) ? o['Valor actual (€)'] : 0;
       if (/pendiente/i.test(String(o['Estado'] || '')) && isNum(o['Importe (€)'])) f.pend += o['Importe (€)']; if (isNum(o['Precio actual'])) f.precio = o['Precio actual']; if (!f.indice && o['Índice']) f.indice = o['Índice']; f.n++; if (isNum(o['Fecha']) && (!f.f0 || o['Fecha'] < f.f0)) f.f0 = o['Fecha']; });
-    D.fondos = Object.values(by).filter(f => Math.abs(f.part) > 1e-9 || Math.abs(f.valor) > 0.5); D.fondosOps = rows.length; });
+    D.fondos = Object.values(by).filter(f => Math.abs(f.part) > 1e-9 || Math.abs(f.valor) > 0.5); D.fondosOps = rows.length;
+    D.fondosRows = rows.filter(o => isNum(o['Fecha'])).map(o => ({ f: o['Fecha'], prod: o['Producto'], indice: o['Índice'], tipo: o['Operación'] || 'Compra', imp: o['Importe (€)'], part: o['Participaciones'], estado: o['Estado'] })); });
   // Proyección a 50 años
   opt(() => { const ws = sheet('Proyección'), g = G(ws), n = N(ws);
     const P = D.proy = { hitos: [['M4', 'M5', 'M6'], ['P4', 'P5', 'P6'], ['M8', 'M9', 'M10'], ['P8', 'P9', 'P10']].map(([a, b, c]) => ({ l: g(a), v: n(b), s: g(c) })), sup: [], anual: [] };
@@ -1466,8 +1471,8 @@ function viewResumen() {
   </div>`; })()}
   <div class="grid g3 mt">
     <div class="card span2">
-      <div class="chead"><div><h2>Evolución de la inversión</h2><div class="sub">Valor frente a lo aportado, cierre de cada mes</div></div>
-        <div class="legend"><span><i style="background:var(--s1)"></i>Valor</span><span><i style="background:var(--ink-3)"></i>Invertido</span></div></div>
+      <div class="chead"><div><h2>Evolución de la inversión</h2><div class="sub">Valor frente a lo aportado, cierre de cada mes${SINAIR() ? ' · sin Airbus' : ''}</div></div>${airSeg()}</div>
+        <div class="legend" style="margin-bottom:8px"><span><i style="background:var(--s1)"></i>Valor</span><span><i style="background:var(--ink-3)"></i>Invertido</span></div>
       <div class="chart" id="evoChart"></div>
     </div>
     <div class="card"><div class="chead"><div><h2>Lo que más se mueve hoy</h2><div class="sub">De tu cartera</div></div></div>
@@ -1496,7 +1501,7 @@ function perfCard() {
       <div class="kpi"><div class="l">TIR anualizada (la medida profesional)</div><div class="v ${cls(pf.tir)}">${pctS(pf.tir)}</div>
       <div class="f">${pf.years < 1 ? 'Con menos de un año, el dato anualizado exagera. ' : ''}Tiene en cuenta cuándo pusiste cada euro y los dividendos cobrados.</div></div>
       <div class="facts mt" style="grid-template-columns:1fr 1fr">
-        <div><div class="l">Tu ganancia</div><div class="v ${cls(tu)}">${eurS(tu)}</div></div>
+        <div><div class="l">Tu ganancia (con dividendos)</div><div class="v ${cls(tu)}">${eurS(tu)}</div></div>
         <div><div class="l">En el MSCI World</div><div class="v ${cls(bmG)}">${bm ? eurS(bmG) : '—'}</div></div>
       </div>
       ${bm ? `<div class="callout mt ${diff >= 0 ? '' : 'warn'}">${diff >= 0 ? '🏆 Le ganas al índice por <b>' + eur(diff) + '</b>' : 'El índice te gana por <b>' + eur(-diff) + '</b>'}. Comparado con haber comprado el ETF iShares Core MSCI World (EUNL) los mismos días y con las mismas cantidades${A.sin ? ' (sin las compras de Airbus)' : ''}.</div>` : `<div class="small mt">${CONN.worker ? 'Cargando el histórico del MSCI World…' : 'Conecta el servidor (⚙️) para compararte con el MSCI World.'}</div>`}
@@ -1516,7 +1521,10 @@ function afterResumen() {
     series.push({ name: 'Invertido', color: '--ink-3', values: sinOk ? E.map(e => e.invSin) : E.map(e => e.invAcc ?? e.invertido), dash: true });
     lineChart(bc, { labels: E.map(evoLabel), series, height: 230, tipTitle: i => fmtDate(E[i].f) });
   }
-  lineChart(document.getElementById('evoChart'), { labels: E.map(evoLabel), series: [{ name: 'Valor', color: '--s1', values: E.map(e => e.valor), area: true }, { name: 'Invertido', color: '--ink-3', values: E.map(e => e.invertido), dash: true }], tipTitle: i => fmtDate(E[i].f), extra: i => `<div style="margin-top:4px">Ganancia: <b class="${cls(E[i].valor - E[i].invertido)}">${eurS(E[i].valor - E[i].invertido)}</b> · ${pctS(E[i].rent)}</div>` });
+  // Sin Airbus: al total se le quita lo que pesa Airbus en las acciones (valor e invertido) de cada cierre
+  const sinE = SINAIR() && E.every(e => isNum(e.valSin) && isNum(e.invSin));
+  const ev = E.map(e => sinE ? e.valor - ((e.acc ?? e.valor) - e.valSin) : e.valor), ei = E.map(e => sinE ? e.invertido - ((e.invAcc ?? e.invertido) - e.invSin) : e.invertido);
+  lineChart(document.getElementById('evoChart'), { labels: E.map(evoLabel), series: [{ name: 'Valor', color: '--s1', values: ev, area: true }, { name: 'Invertido', color: '--ink-3', values: ei, dash: true }], tipTitle: i => fmtDate(E[i].f), extra: i => `<div style="margin-top:4px">Ganancia: <b class="${cls(ev[i] - ei[i])}">${eurS(ev[i] - ei[i])}</b> · ${pctS(sinE ? (ei[i] ? ev[i] / ei[i] - 1 : null) : E[i].rent)}</div>` });
 }
 
 function viewCartera() {
@@ -1559,6 +1567,7 @@ function viewCartera() {
     </tbody></table></div>
   </div>
   ${fondosCard()}
+  ${historicoCard()}
   <div class="grid mt">
     <div class="card"><div class="chead"><div><h2>Quién aporta la ganancia</h2><div class="sub">Plusvalía por empresa, sin dividendos</div></div></div>
       <div class="hbars">${win.map(w => `<div class="row"><span class="lab">${logo(w.tk, w.emp, 'sm')}${esc(w.emp)}</span><span class="track" style="background:transparent"><span style="left:0;width:${Math.abs(w.plus) / mx * 100}%;background:var(${w.plus >= 0 ? '--up' : '--down'});opacity:.85"></span></span><span class="v ${cls(w.plus)}">${eurS(w.plus)}</span></div>`).join('')}</div>
@@ -1571,6 +1580,30 @@ function afterCartera() {
   document.querySelectorAll('#repSeg button').forEach(b => b.addEventListener('click', () => { UI.repTab = b.dataset.v; saveUI(); render(); }));
   wireDonut(document.getElementById('repDonut'), repItems());
   drawTreemap();
+}
+// Histórico: posiciones cerradas (todo vendido) con su resultado y últimas compras y ventas de acciones y fondos
+function historicoCard() {
+  const ops = DATA.ops || [], cob = DATA.cobros || [], vivos = new Set(vivas(V.pos).map(p => p.tk));
+  const tks = [...new Set(ops.map(o => o.tk))].filter(tk => tk && !vivos.has(tk));
+  const cerr = tks.map(tk => { const o = ops.filter(x => x.tk === tk), ven = o.filter(x => /venta/i.test(x.tipo || '')), com = o.filter(x => !/venta/i.test(x.tipo || ''));
+    if (!ven.length) return null;
+    const pag = com.reduce((a, x) => a + (x.eur || 0), 0), rec = ven.reduce((a, x) => a + (x.eur || 0), 0), dv = cob.filter(c => c.tk === tk).reduce((a, c) => a + (c.neto || 0), 0);
+    const plus = rec - pag, tot = plus + dv;
+    return { tk, emp: o[0].emp || tk, pag, rec, dv, plus, tot, pct: pag ? tot / pag : null, f0: Math.min(...com.map(x => x.f)), f1: Math.max(...ven.map(x => x.f)), acc: ven.reduce((a, x) => a + (x.acc || 0), 0) }; }).filter(Boolean).sort((a, b) => b.f1 - a.f1);
+  const mov = [...ops.map(o => ({ f: o.f, k: /venta/i.test(o.tipo || '') ? 'V' : 'C', tk: o.tk, nom: o.emp || o.tk, txt: `${esc(o.tipo || '')} · ${nf0.format(o.acc)} acc. a ${price(o.precio, o.div)}`, imp: o.eur, venta: /venta/i.test(o.tipo || '') })),
+    ...(DATA.fondosRows || []).map(o => ({ f: o.f, k: 'F', nom: o.indice || o.prod, txt: `Fondo · ${esc(o.prod || '')}${/pendiente/i.test(String(o.estado || '')) ? ' · ⏳ pendiente' : ''}`, imp: o.imp, venta: /venta|reembolso|salida/i.test(o.tipo || '') }))]
+    .filter(m => isNum(m.f)).sort((a, b) => b.f - a.f);
+  if (!cerr.length && !mov.length) return '';
+  return `<div class="grid g2 mt">
+    <div class="card"><div class="chead"><div><h2>Histórico</h2><div class="sub">Empresas que ya has vendido del todo · resultado con dividendos</div></div></div>
+      ${cerr.length ? `<ul class="list">${cerr.map(c => `<li class="click" data-fic="${esc(c.tk)}" style="align-items:center;cursor:pointer">${logo(c.tk, c.emp, 'sm')}<div class="body"><div class="ttl">${esc(c.emp)}</div><div class="txt">${fmtDate(c.f0)} → ${fmtDate(c.f1)} · ${nf0.format(c.acc)} acc.</div><div class="small">pagaste ${eur(c.pag, 2)} · recibiste ${eur(c.rec, 2)}${c.dv ? ` · dividendos ${eur(c.dv, 2)}` : ''}</div></div><div class="val"><b><span class="${cls(c.tot)}">${eurS(c.tot, 2)}</span></b><br><span class="${cls(c.pct)}">${pctS(c.pct)}</span>${c.dv ? `<br>venta ${eurS(c.plus, 2)}` : ''}</div></li>`).join('')}</ul>
+        <div class="callout mt">Total vendido: <b class="${cls(cerr.reduce((a, c) => a + c.tot, 0))}">${eurS(cerr.reduce((a, c) => a + c.tot, 0), 2)}</b> entre plusvalías y dividendos de ${cerr.length} empresa${cerr.length > 1 ? 's' : ''}.</div>`
+        : '<div class="small">Todavía no has vendido ninguna empresa entera.</div>'}
+    </div>
+    <div class="card"><div class="chead"><div><h2>Últimas compras y ventas</h2><div class="sub">Acciones y fondos · importe con comisiones</div></div></div>
+      <ul class="list">${mov.slice(0, 12).map(m => `<li style="align-items:center"${m.tk ? ` class="click" data-fic="${esc(m.tk)}"` : ''}>${m.tk ? logo(m.tk, m.nom, 'sm') : `<span class="ic num" style="font-size:11px">F</span>`}<div class="body"><div class="ttl" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m.nom)}</div><div class="txt" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${m.txt}</div><div class="small">${fmtDate(m.f)}</div></div><div class="val"><b><span class="${m.venta ? 'up' : ''}">${m.venta ? '+' : '−'}${eur(m.imp, 2)}</span></b><br>${m.venta ? 'venta' : 'compra'}</div></li>`).join('')}</ul>
+    </div>
+  </div>`;
 }
 // Tus fondos indexados: lo que registras en Excel › Mis fondos, con el valor estimado en vivo y su peso frente al objetivo
 function fondosCard() {
@@ -1759,11 +1792,16 @@ function viewDividendos() {
     ${kpi('Rentab. sobre lo pagado', pct(C.rentCoste, 2), pct(C.rentViva, 2) + ' al precio de hoy')}
     ${kpi('Retenciones ' + esc(K.anio), eur(Y.ret), 'para la declaración')}
   </div>
-  ${(() => { const R = divYields(), bajo = R.filter(r => isNum(r.viva) && r.viva < R.min).map(r => r.tk);
-    return `<div class="card mt"><div class="chead"><div><h2>Rentabilidades de dividendos${liveDot(V.live)}</h2><div class="sub">Círculos: dividendo anual estimado · rombos: dividendo bruto cobrado en los últimos 12 meses · raya roja: tu mínimo (${pct(R.min, 0)})</div></div>
+  ${(() => { const R = divYields(), bajo = R.filter(r => isNum(r.viva) && r.viva < R.min).map(r => r.emp);
+    const mx = Math.max(R.min * 2, ...R.flatMap(r => [r.viva, r.coste, r.c12v, r.c12c]).filter(isNum)) * 1.05, at = v => Math.max(0, Math.min(100, v / mx * 100));
+    const mk = (v, c, sh, t) => isNum(v) && v > 0 ? `<span class="ymk ${sh}" style="left:${at(v)}%;background:var(${c})" title="${t}: ${pct(v, 2)}"></span>` : '';
+    return `<div class="card mt"><div class="chead"><div><h2>Rentabilidades de dividendos${liveDot(V.live)}</h2><div class="sub">Cada empresa: lo que te da al año sobre el precio de hoy y sobre lo que pagaste · raya roja: tu mínimo (${pct(R.min, 0)})</div></div>
       <div class="seg" id="dySort"><button data-v="cartera" aria-pressed="${(UI.dySort || 'cartera') === 'cartera'}">Como tu Excel</button><button data-v="rent" aria-pressed="${UI.dySort === 'rent'}">Mayor rentab.</button></div></div>
-      <div class="legend" style="margin-bottom:8px"><span><i style="background:var(--s1);border-radius:50%"></i>Estimado sobre precio actual</span><span><i style="background:var(--s2);border-radius:50%"></i>Estimado sobre lo que pagaste</span><span><i style="background:var(--s1);transform:rotate(45deg) scale(.8)"></i>Cobrado 12 m sobre precio actual</span><span><i style="background:var(--s2);transform:rotate(45deg) scale(.8)"></i>Cobrado 12 m sobre lo que pagaste</span><span><i style="background:var(--bad);height:3px;border-radius:2px"></i>Tu mínimo de dividendo</span></div>
-      <div class="chart" id="dyChart" style="overflow-x:auto"></div>
+      <div class="legend" style="margin-bottom:4px"><span><i style="background:var(--s1);border-radius:50%"></i>Sobre precio de hoy</span><span><i style="background:var(--s2);border-radius:50%"></i>Sobre lo que pagaste</span><span><i style="background:var(--ink-3);transform:rotate(45deg) scale(.8)"></i>Cobrado 12 m (bruto)</span></div>
+      <ul class="list">${R.filter(r => isNum(r.viva) || isNum(r.coste)).map(r => `<li class="click" data-fic="${esc(r.tk)}" style="align-items:center;cursor:pointer">${logo(r.tk, r.emp, 'sm')}
+        <div class="body"><div class="ttl" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.emp)}</div>
+          <div class="ytrack"><span class="ymin" style="left:${at(R.min)}%"></span>${mk(r.c12v, '--ink-3', 'dia', 'Cobrado 12 m sobre precio de hoy')}${mk(r.coste, '--s2', '', 'Sobre lo que pagaste')}${mk(r.viva, '--s1', '', 'Sobre precio de hoy')}</div></div>
+        <div class="val"><b><span class="${isNum(r.viva) && r.viva < R.min ? 'down' : ''}">${pct(r.viva, 2)}</span></b><br>pagado ${pct(r.coste, 2)}${isNum(r.c12v) && r.c12v > 0 ? `<br>cobrado ${pct(r.c12v, 2)}` : ''}</div></li>`).join('')}</ul>
       ${bajo.length ? `<div class="callout warn mt">Por debajo de tu mínimo al precio de hoy: <b>${esc(bajo.join(', '))}</b></div>` : ''}</div>`; })()}
   <div class="card mt"><div class="chead"><div><h2>Mes a mes · ${esc(K.anio)}</h2><div class="sub">Lo que esperas cobrar con tu cartera actual frente a lo cobrado (bruto)</div></div>
     <div class="legend"><span><i style="background:var(--est)"></i>Estimado</span><span><i style="background:var(--s1)"></i>Cobrado</span></div></div>
@@ -1788,7 +1826,7 @@ function viewDividendos() {
 function divYields() {
   const lim = Math.floor((Date.now() - 365.25 * 86400000) / 86400000) + 25569, cob = {};
   (DATA.cobros || []).forEach(c => { if (isNum(c.f) && c.f >= lim && isNum(c.bruto)) cob[c.tk] = (cob[c.tk] || 0) + c.bruto; });
-  const rows = V.pos.map(p => ({ tk: p.tk, emp: p.emp, viva: p.valor ? p.divAnual / p.valor : p.rentViva, coste: p.rentCoste, c12v: p.valor ? (cob[p.tk] || 0) / p.valor : null, c12c: p.coste ? (cob[p.tk] || 0) / p.coste : null }));
+  const rows = vivas(V.pos).map(p => ({ tk: p.tk, emp: p.emp, viva: p.valor ? p.divAnual / p.valor : p.rentViva, coste: p.rentCoste, c12v: p.valor ? (cob[p.tk] || 0) / p.valor : null, c12c: p.coste ? (cob[p.tk] || 0) / p.coste : null }));
   if (UI.dySort === 'rent') rows.sort((a, b) => (b.viva ?? -1) - (a.viva ?? -1));
   rows.min = isNum(DATA.cartera.divMin) ? DATA.cartera.divMin : 0.03;
   return rows;
@@ -1796,9 +1834,6 @@ function divYields() {
 function afterDividendos() {
   const K = DATA.cal, now = new Date();
   document.querySelectorAll('#dySort button').forEach(b => b.addEventListener('click', () => { UI.dySort = b.dataset.v; saveUI(); render(); }));
-  const R = divYields();
-  dotChart(document.getElementById('dyChart'), { labels: R.map(r => r.tk), tipTitle: i => R[i].emp + ' · ' + R[i].tk, refs: [{ v: R.min, label: 'Tu mínimo', color: '--bad' }], fmt: v => pct(v, 2),
-    series: [{ name: 'Estimado sobre precio actual', color: '--s1', values: R.map(r => r.viva) }, { name: 'Estimado sobre lo que pagaste', color: '--s2', values: R.map(r => r.coste) }, { name: 'Cobrado 12 m sobre precio actual', color: '--s1', shape: 'diamond', values: R.map(r => r.c12v) }, { name: 'Cobrado 12 m sobre lo que pagaste', color: '--s2', shape: 'diamond', values: R.map(r => r.c12c) }] });
   barChart(document.getElementById('divChart'), { labels: MES, series: [{ name: 'Estimado', color: '--est', values: K.est }, { name: 'Cobrado', color: '--s1', values: K.cob }], fmt: v => eur(v, 2), highlight: K.anio === now.getFullYear() ? now.getMonth() : -1 });
 }
 
@@ -2133,7 +2168,7 @@ function renderFicha() {
       return `<div class="card" style="margin-bottom:14px"><div class="chead" style="margin-bottom:4px"><div><h2>Tus operaciones y cobros</h2><div class="sub">${ops.length} operaciones · ${cob.length} dividendos cobrados</div></div></div>
         <ul class="list">${ops.map(o => `<li style="align-items:center"><span class="ic ${/venta/i.test(o.tipo || '') ? 'bad' : 'ok'}" style="font-size:11px">${/venta/i.test(o.tipo || '') ? 'V' : 'C'}</span><div class="body"><div class="ttl">${esc(o.tipo)} · ${nf0.format(o.acc)} acciones a ${price(o.precio, o.div)}</div><div class="txt">${fmtDate(o.f)} · comisión ${price(o.com, o.div)}</div></div><div class="val"><b>${eur(o.eur, 2)}</b></div></li>`).join('')}
         ${cob.map(c => `<li style="align-items:center"><span class="ic num" style="font-size:11px">€</span><div class="body"><div class="ttl">Dividendo</div><div class="txt">${fmtDate(c.f)}</div></div><div class="val"><b class="up">+${eur(c.neto, 2)}</b><br>${eur(c.bruto, 2)} bruto</div></li>`).join('')}</ul></div>`; })()}
-    <div class="card"><div class="chead" style="margin-bottom:6px"><div><h2>Cotización · 52 semanas</h2><div class="sub">Cierres semanales con tu precio de entrada</div></div></div>
+    <div class="card"><div class="chead" style="margin-bottom:6px"><div><h2>Cotización · 52 semanas</h2><div class="sub" id="fChartSub">${FHIST[tk] && FHIST[tk].pts ? 'Cierre de cada día' : 'Cierres semanales'} con tu precio de entrada</div></div></div>
       <div class="chart" id="fChart"></div>
       <div class="range"><span class="mk" style="left:${at(s['Entrada aceptable']) ?? -99}%;background:var(--s3)" title="Entrada aceptable"></span><span class="mk" style="left:${at(pr) ?? -99}%;background:var(--ink)" title="Precio vivo"></span></div>
       <div style="display:flex;justify-content:space-between" class="small"><span>Mín. ${price(lo, dv)}</span><span>${isNum(s['Desde el máximo']) ? pctS(s['Desde el máximo']) + ' desde el máximo' : ''}</span><span>Máx. ${price(hi, dv)}</span></div>
@@ -2162,10 +2197,23 @@ function renderFicha() {
       ${s['Mis notas'] ? `<div class="callout mt"><b>Mis notas:</b>&nbsp;${esc(s['Mis notas'])}</div>` : ''}
     </div>
   </div>`;
-  const series = DATA.cot.s[tk] || [], dates = DATA.cot.dates;
-  if (series.some(isNum)) lineChart(document.getElementById('fChart'), { labels: dates.map(d => isNum(d) ? fmtMonth(d) : ''), series: [{ name: 'Cierre', color: '--s1', values: series, area: true }], zero: false, height: 220, fmt: v => price(v, dv), tipTitle: i => isNum(dates[i]) ? 'Semana del ' + fmtDate(dates[i]) : '', refs: [{ v: s['Entrada aceptable'], label: 'Entrada', color: '--s3' }] });
-  else document.getElementById('fChart').innerHTML = '<div class="small">Sin cotizaciones guardadas.</div>';
+  fichaChart(tk, s, dv);
+  // Cierres diarios del último año desde el servidor (si no, los semanales del Excel)
+  if (!FHIST[tk] && CONN.worker && CONN.key) { FHIST[tk] = { loading: true };
+    api('/api/history?s=' + encodeURIComponent(symbolFor(tk)) + '&range=1y').then(h => { FHIST[tk] = h && h.pts && h.pts.length > 60 ? { pts: h.pts } : { none: true }; }).catch(() => { FHIST[tk] = { none: true }; })
+      .finally(() => { if (UI.ficha === tk && FHIST[tk].pts) { fichaChart(tk, s, dv); const sub = document.getElementById('fChartSub'); if (sub) sub.textContent = 'Cierre de cada día con tu precio de entrada'; } }); }
   if (hist.length) barChart(document.getElementById('fDiv'), { labels: hist.map(h => String(h.fy).replace('FY', '')), series: [{ name: 'Dividendo', color: '--s1', values: hist.map(h => h.dpa) }], height: 180, fmt: v => num(v, 3) + ' ' + (hist[0].unidad || ''), tipExtra: i => `<div>BPA: <b>${num(hist[i].bpa, 2)}</b> · Payout: <b>${pct(hist[i].payout, 0)}</b></div>${isNum(hist[i].var) ? `<div>Variación: <b class="${cls(hist[i].var)}">${pctS(hist[i].var)}</b></div>` : ''}` });
+}
+
+const FHIST = {};
+function fichaChart(tk, s, dv) {
+  const el = document.getElementById('fChart'); if (!el) return;
+  const H = FHIST[tk], refs = [{ v: s['Entrada aceptable'], label: 'Entrada', color: '--s3' }];
+  if (H && H.pts) { const pts = H.pts.filter(p => isNum(p[1])), d = pts.map(p => Math.floor(p[0] / 86400000) + 25569);
+    lineChart(el, { labels: d.map(x => fmtMonth(x)), series: [{ name: 'Cierre', color: '--s1', values: pts.map(p => p[1]), area: true }], zero: false, height: 220, fmt: v => price(v, dv), tipTitle: i => fmtDate(d[i]), refs }); return; }
+  const series = DATA.cot.s[tk] || [], dates = DATA.cot.dates;
+  if (series.some(isNum)) lineChart(el, { labels: dates.map(d => isNum(d) ? fmtMonth(d) : ''), series: [{ name: 'Cierre', color: '--s1', values: series, area: true }], zero: false, height: 220, fmt: v => price(v, dv), tipTitle: i => isNum(dates[i]) ? 'Semana del ' + fmtDate(dates[i]) : '', refs });
+  else el.innerHTML = '<div class="small">Sin cotizaciones guardadas.</div>';
 }
 
 /* ================= avisos y recordatorios ================= */
