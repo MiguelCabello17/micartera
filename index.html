@@ -444,7 +444,7 @@ function parseWorkbook(wb) {
   }
   { const ws = sheet('Evolución cartera'), n = N(ws);
     D.evo = [];
-    for (let r = 7; r < 120; r++) { const f = n('B' + r), v = n('O' + r); if (!isNum(f)) break; if (!isNum(v)) continue; D.evo.push({ f, valor: v, invertido: n('P' + r), rent: n('Q' + r), div: n('E' + r), acc: n('C' + r), invAcc: n('D' + r) }); }
+    for (let r = 7; r < 120; r++) { const f = n('B' + r), v = n('O' + r); if (!isNum(f)) break; if (!isNum(v)) continue; D.evo.push({ f, valor: v, invertido: n('P' + r), rent: n('Q' + r), div: n('E' + r), acc: n('C' + r), invAcc: n('D' + r), valSin: n('J' + r), invSin: n('K' + r) }); }
   }
   { const ws = sheet('Calendario dividendos'), g = G(ws), n = N(ws), cols = 'GHIJKLMNOPQR'.split('');
     D.cal = { anio: g('U5'), est: cols.map(c => n(c + '6') || 0), cob: cols.map(c => n(c + '7') || 0), totEst: n('S6') };
@@ -585,7 +585,7 @@ let DATA = null, META = null, HANDLE = null, POLL = null, SEGMAP = {};
 const UI = { tab: 'resumen', ficha: null, sort: { k: 'valor', d: -1 }, q: { text: '', lista: '', mercado: '', sector: '', ver: '', calidad: false, cartera: false, sort: 'puntos' }, bsort: { k: 'Puntos de compra', d: -1 }, mkTab: 'fondos' };
 try { Object.assign(UI, JSON.parse(localStorage.getItem('micartera.ui') || '{}'), { ficha: null, panel: null }); } catch (e) {}
 if (UI.tab === 'salud') { UI.tab = 'plan'; UI.planTab = 'salud'; }
-const saveUI = () => { try { localStorage.setItem('micartera.ui', JSON.stringify({ tab: UI.tab, q: UI.q, sort: UI.sort, bsort: UI.bsort, mkTab: UI.mkTab, mkOpen: UI.mkOpen, planTab: UI.planTab, gRange: UI.gRange, tmMode: UI.tmMode, repTab: UI.repTab, dySort: UI.dySort })); } catch (e) {} };
+const saveUI = () => { try { localStorage.setItem('micartera.ui', JSON.stringify({ tab: UI.tab, q: UI.q, sort: UI.sort, bsort: UI.bsort, mkTab: UI.mkTab, mkOpen: UI.mkOpen, air: UI.air, planTab: UI.planTab, gRange: UI.gRange, tmMode: UI.tmMode, repTab: UI.repTab, dySort: UI.dySort })); } catch (e) {} };
 
 function setSync(state, txt) {
   const el = document.getElementById('sync'); el.className = 'sync ' + (state || '');
@@ -1130,29 +1130,49 @@ async function loadDaily(force) {
   if (!CONN.worker || !CONN.key || (!force && Date.now() - DAILY_AT < 3600000)) return;
   try { const d = await api('/api/daily'); if (Array.isArray(d)) { DAILY = d; DAILY_AT = Date.now(); } } catch (e) { console.warn('diario', e); }
 }
+/* ================= con / sin Airbus (botón global) ================= */
+const AIRX = () => (DATA.cartera.excl && DATA.cartera.excl.length ? DATA.cartera.excl : ['AIR']);
+const SINAIR = () => UI.air === 'sin';
+const airSeg = () => `<div class="seg airSeg"><button data-v="con" aria-pressed="${!SINAIR()}">Con Airbus</button><button data-v="sin" aria-pressed="${SINAIR()}">Sin Airbus</button></div>`;
+function wireAir() { document.querySelectorAll('.airSeg button').forEach(b => b.addEventListener('click', () => { if (UI.air === b.dataset.v) return; UI.air = b.dataset.v; saveUI(); render(); })); }
+const vivas = arr => arr.filter(p => !isNum(p.acc) || p.acc > 1e-9);
+// Cartera de acciones con o sin las excluidas (Airbus): posiciones con su peso y totales recalculados
+function cartV(sin = SINAIR()) {
+  if (!sin) return { pos: V.pos, C: V.C, T: V.T, ex: [], sin: false };
+  const ex = AIRX(), out = V.pos.filter(p => ex.includes(p.tk)), pos = V.pos.filter(p => !ex.includes(p.tk)).map(p => ({ ...p })), C0 = V.C;
+  const s = (arr, k) => arr.reduce((a, p) => a + (isNum(p[k]) ? p[k] : 0), 0);
+  const valor = s(pos, 'valor'), coste = s(pos, 'coste'), cob = s(pos, 'cobrado'), divAnual = s(pos, 'divAnual'), hoyE = s(pos, 'hoyE');
+  pos.forEach(p => p.peso = valor && isNum(p.valor) ? p.valor / valor : null);
+  const C = { ...C0, valor, coste, plusvalia: valor - coste, plusPct: coste ? valor / coste - 1 : null, divCobrados: cob, rentTotal: coste ? (valor - coste + cob) / coste : null, divAnual, rentCoste: coste ? divAnual / coste : null, rentViva: valor ? divAnual / valor : null, hoy: hoyE, rentHoy: valor - hoyE ? hoyE / (valor - hoyE) : null };
+  const T0 = V.T, xv = s(out, 'valor'), xc = s(out, 'coste'), xd = s(out, 'cobrado');
+  const T = { ...T0, valor: (T0.valor || 0) - xv, aportado: (T0.aportado || 0) - xc, ganancia: (T0.ganancia || 0) - (xv - xc + xd) }; T.rent = T.aportado ? T.ganancia / T.aportado : null;
+  return { pos, C, T, ex, sin: true };
+}
+const divAt = (f, ex) => (DATA.cobros || []).reduce((a, c) => a + (isNum(c.f) && c.f <= f && isNum(c.neto) && !ex.includes(c.tk) ? c.neto : 0), 0);
 function evoMerged() {
   const E = (DATA.evo || []).map(e => ({ ...e })), last = E[E.length - 1], prev = E[E.length - 2];
   const toSerial = t => Math.floor(t / 86400000) + 25569, today = toSerial(Date.now());
   if (last) {
     // el mes en curso del Excel puede estar viejo: se pone al día con el último cierre del servidor o con el precio en vivo
     const inMonth = DAILY.filter(p => { const f = toSerial(p.t); return f <= last.f && (!prev || f > prev.f); });
-    if (V.live && last.f >= today - 1) { const dv = V.C.valor - (DATA.cartera.valor || 0); last.acc = (last.acc ?? last.valor) + dv; last.valor += dv; }
+    if (V.live && last.f >= today - 1) { const dv = V.C.valor - (DATA.cartera.valor || 0); last.acc = (last.acc ?? last.valor) + dv; last.valor += dv; if (isNum(last.valSin) && isNum(V.C.sinAir.valor) && isNum(DATA.cartera.sinAir.valor)) last.valSin += V.C.sinAir.valor - DATA.cartera.sinAir.valor; }
     else if (inMonth.length) { const p = inMonth[inMonth.length - 1], dv = p.valor - (last.acc ?? last.valor); last.acc = p.valor; last.valor += dv; }
   }
   const lastF = last ? last.f : 0;
   for (const p of DAILY) {
     const f = toSerial(p.t); if (f <= lastF) continue;
-    E.push({ f, valor: p.valor, acc: p.valor, invertido: p.coste, invAcc: p.coste, div: p.div || 0, rent: p.coste ? (p.valor - p.coste + (p.div || 0)) / p.coste : null, daily: true });
+    const rs = last && isNum(last.valSin) && last.acc ? last.valSin / last.acc : null, ds = last && isNum(last.invSin) ? (last.invAcc ?? last.invertido) - last.invSin : null;
+    E.push({ f, valor: p.valor, acc: p.valor, invertido: p.coste, invAcc: p.coste, div: p.div || 0, rent: p.coste ? (p.valor - p.coste + (p.div || 0)) / p.coste : null, daily: true, valSin: rs != null ? p.valor * rs : null, invSin: ds != null ? p.coste - ds : null });
   }
   return E;
 }
 const evoLabel = e => e.daily ? (() => { const d = sd(e.f); return d.getUTCDate() + ' ' + MES[d.getUTCMonth()].toLowerCase(); })() : fmtMonth(e.f);
 
 /* ================= rentabilidad: TIR y comparación con el MSCI World ================= */
-function cashflows() {
+function cashflows(ex = []) {
   const fl = [];
-  for (const o of DATA.ops || []) if (isNum(o.eur)) fl.push({ t: +localDay(o.f), v: /venta/i.test(o.tipo || '') ? o.eur : -o.eur });
-  for (const c of DATA.cobros || []) if (isNum(c.neto)) fl.push({ t: +localDay(c.f), v: c.neto });
+  for (const o of DATA.ops || []) if (isNum(o.eur) && !ex.includes(o.tk)) fl.push({ t: +localDay(o.f), v: /venta/i.test(o.tipo || '') ? o.eur : -o.eur });
+  for (const c of DATA.cobros || []) if (isNum(c.neto) && !ex.includes(c.tk)) fl.push({ t: +localDay(c.f), v: c.neto });
   return fl.sort((a, b) => a.t - b.t);
 }
 function xirr(fl) {
@@ -1165,9 +1185,9 @@ function xirr(fl) {
   }
   return r;
 }
-function perf() {
-  const fl = cashflows(); if (!fl.length || !isNum(V.C.valor)) return null;
-  const tir = xirr([...fl, { t: Date.now(), v: V.C.valor }]);
+function perf(ex = [], valor = V.C.valor) {
+  const fl = cashflows(ex); if (!fl.length || !isNum(valor)) return null;
+  const tir = xirr([...fl, { t: Date.now(), v: valor }]);
   return { tir, years: (Date.now() - fl[0].t) / 31557600000, start: fl[0].t };
 }
 let BENCH = null, BENCH_LOADING = false;
@@ -1177,12 +1197,12 @@ async function loadBench() {
   BENCH_LOADING = false;
 }
 function priceAt(pts, t) { if (t <= pts[0][0]) return pts[0][1]; let lo = 0, hi = pts.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (pts[m][0] <= t + 43200000) lo = m; else hi = m - 1; } return pts[lo][1]; }
-function benchUnitsAt(t) { const pts = BENCH.pts; let u = 0; for (const o of DATA.ops || []) { if (!isNum(o.eur)) continue; const to = +localDay(o.f); if (to > t) continue; const p = priceAt(pts, to); u += /venta/i.test(o.tipo || '') ? -o.eur / p : o.eur / p; } return u; }
-function benchmark() {
+function benchUnitsAt(t, ex = []) { const pts = BENCH.pts; let u = 0; for (const o of DATA.ops || []) { if (!isNum(o.eur) || ex.includes(o.tk)) continue; const to = +localDay(o.f); if (to > t) continue; const p = priceAt(pts, to); u += /venta/i.test(o.tipo || '') ? -o.eur / p : o.eur / p; } return u; }
+function benchmark(ex = []) {
   if (!BENCH || !(DATA.ops || []).length) return null;
   const pts = BENCH.pts, now = Date.now(), last = (LIVE['EUNL.DE'] && LIVE['EUNL.DE'].p) || pts[pts.length - 1][1];
-  const val = benchUnitsAt(now) * last;
-  const series = evoMerged().map(e => { const t = +localDay(e.f); return benchUnitsAt(t) * priceAt(pts, t); });
+  const val = benchUnitsAt(now, ex) * last;
+  const series = evoMerged().map(e => { const t = +localDay(e.f); return benchUnitsAt(t, ex) * priceAt(pts, t); });
   return { val, series };
 }
 
@@ -1403,7 +1423,7 @@ function todayCard(PM, MKL) {
   const pf = DATA.pf || {}, dia = isNum(pf.diaCompra) ? pf.diaCompra : 5;
   const prox = now.getDate() <= dia ? new Date(now.getFullYear(), mi, dia) : new Date(now.getFullYear(), mi + 1, dia), dias = Math.round((prox - new Date(now.getFullYear(), mi, now.getDate())) / 86400000);
   const tot = (MKL.compra || []).reduce((a, c) => a + (c['€ este mes'] || 0), 0), ext = (MKL.compra || []).filter(c => /extra/i.test(c['Señal'] || '')).map(c => c['Índice']);
-  L.push([dias <= 2 ? '--warn' : '--s1', `<b>Compra de fondos ${dias === 0 ? 'hoy' : dias === 1 ? 'mañana' : 'en ' + dias + ' días'}</b> (${prox.getDate()}/${prox.getMonth() + 1}): ${eur(tot)}${MKL.fixed ? ' en tus 4 fondos' : ext.length ? ' · compra extra en ' + esc(ext.join(', ')) : ''} · <a href="#" data-go="mercados">qué fondos</a>`]);
+  L.push([dias <= 2 ? '--warn' : '--s1', `<b>Compra de fondos ${dias === 0 ? 'hoy' : dias === 1 ? 'mañana' : 'en ' + dias + ' días'}</b> (${prox.getDate()}/${prox.getMonth() + 1}): ${eur(tot)}${MKL.fixed ? ` en tus ${(MKL.compra || []).length || ''} fondos` : ext.length ? ' · compra extra en ' + esc(ext.join(', ')) : ''} · <a href="#" data-go="mercados">qué fondos</a>`]);
   if (G && G.catTotal) { const d = (G.catTotal.real || 0) - (G.catTotal.pres || 0), tp = G.topes.filter(t => /pasad/i.test(t.estado || '')).length;
     L.push([d > 0 ? '--bad' : tp ? '--warn' : '--good', `<b>Gasto del año ${d > 0 ? 'por encima' : 'por debajo'} del presupuesto</b> (${d > 0 ? '+' : '−'}${eur(Math.abs(d))})${tp ? ` · ${tp} tope${tp > 1 ? 's' : ''} pasado${tp > 1 ? 's' : ''}: ${esc(G.topes.filter(t => /pasad/i.test(t.estado || '')).map(t => t.p).slice(0, 3).join(', '))}` : ''} · <a href="#" data-go="gastos">ver</a>`]); }
   try { const O = objLive(); let bad = 0, warn = 0; O.bloques.filter(b => !b.hito).forEach(b => b.items.forEach(i => { const s = statusOf(i.estado); if (s === 'bad') bad++; if (s === 'warn') warn++; }));
@@ -1435,15 +1455,15 @@ function viewResumen() {
       <div class="stack">${comp.filter(c => c.v > 0).map(c => `<span style="flex:${c.v};background:var(${c.c})" title="${c.k}"></span>`).join('')}</div>
       <div class="legend">${comp.map(c => `<span><i style="background:var(${c.c})"></i>${c.k}<b>${eur(c.v)}</b> · ${pct((c.v || 0) / sum, 0)}</span>`).join('')}</div>
     </div>
-    <div class="card kpi"><div class="l">Mercados hoy</div><div class="v ${cls(mk.v)}">${pctS(mk.v, 2)}</div><div class="f">${esc(mk.s || '')}</div>
-      <div class="callout mt" style="font-size:12.5px">${esc(clean(MKL.msg || ''))}</div></div>
+    <div class="card kpi"><div class="l">Mercados hoy</div><div class="v ${cls(mk.v)}">${pctS(mk.v, 2)}</div><div class="f">${esc(mk.s || '')}</div></div>
   </div>
-  <div class="grid g4 mt">
-    ${kpi('Invertido en bolsa', eur(T.valor), 'aportado ' + eur(T.aportado))}
-    ${kpi('Ganancia total', `<span class="${cls(T.ganancia)}">${eurS(T.ganancia)}</span>`, delta(T.rent) + ' con dividendos')}
-    ${kpi('Tu cartera hoy' + liveDot(V.live), `<span class="${cls(C.hoy)}">${eurS(C.hoy)}</span>`, delta(C.rentHoy, 2) + ' en el día')}
-    ${kpi('Dividendos al año (est.)', eur(C.divAnual), pct(C.rentCoste, 2) + ' sobre lo pagado')}
-  </div>
+  ${(() => { const A = cartV(), Ta = A.T, Ca = A.C; return `<div class="chead mt" style="margin-bottom:10px;align-items:center"><div><h2>Tu inversión</h2><div class="sub">${A.sin ? 'Sin Airbus' : 'Con Airbus'}</div></div>${airSeg()}</div>
+  <div class="grid g4">
+    ${kpi('Invertido en bolsa', eur(Ta.valor), 'aportado ' + eur(Ta.aportado))}
+    ${kpi('Ganancia total', `<span class="${cls(Ta.ganancia)}">${eurS(Ta.ganancia)}</span>`, delta(Ta.rent) + ' con dividendos')}
+    ${kpi('Tu cartera hoy' + liveDot(V.live), `<span class="${cls(Ca.hoy)}">${eurS(Ca.hoy)}</span>`, delta(Ca.rentHoy, 2) + ' en el día')}
+    ${kpi('Dividendos al año (est.)', eur(Ca.divAnual), pct(Ca.rentCoste, 2) + ' sobre lo pagado')}
+  </div>`; })()}
   <div class="grid g3 mt">
     <div class="card span2">
       <div class="chead"><div><h2>Evolución de la inversión</h2><div class="sub">Valor frente a lo aportado, cierre de cada mes</div></div>
@@ -1455,60 +1475,60 @@ function viewResumen() {
     </div>
   </div>
   ${perfCard()}
-  <div class="grid g2 mt">
-    <div class="card"><div class="chead"><div><h2>Lo próximo</h2><div class="sub">Por orden de prioridad</div></div><button class="btn" data-go="comprar">Ver todo</button></div>
-      <ul class="list">${DATA.prox.pasos.slice(0, 4).map(p => `<li><span class="ic num">${p.k}</span><div class="body"><div style="font-size:13.5px">${esc(clean(p.t))}</div></div><div class="val">${esc(clean(p.estado))}</div></li>`).join('')}</ul>
-    </div>
-    <div class="card"><div class="chead"><div><h2>Dependencia de Airbus</h2><div class="sub">${esc(C.sinAir.nota || '')}</div></div></div>
-      <div class="grid g2" style="gap:12px">
+  ${(() => { const S = cartV(true), bc = benchmark(), bs = benchmark(S.ex), r = (bm, inv) => bm && inv ? (bm.val - inv) / inv : null, mc = r(bc, C.coste), ms = r(bs, S.C.coste);
+    return `<div class="card mt"><div class="chead"><div><h2>Dependencia de Airbus</h2><div class="sub">${esc(C.sinAir.nota || '')}</div></div></div>
+      <div class="grid g3" style="gap:12px">
         <div class="card kpi sm" style="box-shadow:none;background:var(--surface-2)"><div class="l">Rentab. total con Airbus</div><div class="v ${cls(C.rentTotal)}">${pctS(C.rentTotal)}</div></div>
-        <div class="card kpi sm" style="box-shadow:none;background:var(--surface-2)"><div class="l">Sin Airbus</div><div class="v ${cls(C.sinAir.rentTotal)}">${pctS(C.sinAir.rentTotal)}</div></div>
+        <div class="card kpi sm" style="box-shadow:none;background:var(--surface-2)"><div class="l">Sin Airbus</div><div class="v ${cls(S.C.rentTotal)}">${pctS(S.C.rentTotal)}</div></div>
+        <div class="card kpi sm" style="box-shadow:none;background:var(--surface-2)"><div class="l">MSCI World · mismo dinero y fechas</div><div class="v ${cls(mc)}">${bc ? pctS(mc) : '—'}</div><div class="f">${bs ? `con tu dinero sin Airbus: <b class="${cls(ms)}">${pctS(ms)}</b>` : CONN.worker ? 'Cargando el histórico…' : 'Conecta el servidor (⚙️)'}</div></div>
       </div>
+      ${bs && isNum(S.C.rentTotal) && isNum(ms) ? `<div class="callout mt ${S.C.rentTotal >= ms ? '' : 'warn'}">${S.C.rentTotal >= ms ? '🏆 Sin Airbus también le ganas al MSCI World' : 'Sin Airbus, el MSCI World te gana'} (${pctS(S.C.rentTotal)} frente a ${pctS(ms)}).</div>` : ''}
       <div class="callout mt">Fondos/ETFs: <b>${pct(T.pesoFondos, 0)}</b> de tu inversión · objetivo <b>${pct(P.objIndex, 0)}</b></div>
-    </div>
-  </div>`;
+    </div>`; })()}`;
 }
 function perfCard() {
-  const pf = perf(); if (!pf) return '';
-  const C = V.C, inv = C.coste, tu = (C.valor || 0) + (C.divCobrados || 0) - inv, bm = benchmark();
+  const A = cartV(), pf = perf(A.ex, A.C.valor); if (!pf) return '';
+  const C = A.C, inv = C.coste, tu = (C.valor || 0) + (C.divCobrados || 0) - inv, bm = benchmark(A.ex);
   const meses = Math.max(1, Math.round(pf.years * 12));
-  const bmG = bm ? bm.val - inv : null, diff = bm ? tu - bmG : null;
+  const bmG = bm ? bm.val - inv : null, diff = bm ? tu - bmG : null, lab = A.sin ? 'Tus acciones sin Airbus' : 'Tus acciones';
   return `<div class="grid g3 mt">
-    <div class="card"><div class="chead"><div><h2>Tu rentabilidad</h2><div class="sub">Tus acciones desde ${fmtDate(Math.round(pf.start / 86400000) + 25569)} (${meses} meses)</div></div></div>
+    <div class="card"><div class="chead"><div><h2>Tu rentabilidad</h2><div class="sub">${lab} desde ${fmtDate(Math.round(pf.start / 86400000) + 25569)} (${meses} meses)</div></div>${airSeg()}</div>
       <div class="kpi"><div class="l">TIR anualizada (la medida profesional)</div><div class="v ${cls(pf.tir)}">${pctS(pf.tir)}</div>
       <div class="f">${pf.years < 1 ? 'Con menos de un año, el dato anualizado exagera. ' : ''}Tiene en cuenta cuándo pusiste cada euro y los dividendos cobrados.</div></div>
       <div class="facts mt" style="grid-template-columns:1fr 1fr">
         <div><div class="l">Tu ganancia</div><div class="v ${cls(tu)}">${eurS(tu)}</div></div>
         <div><div class="l">En el MSCI World</div><div class="v ${cls(bmG)}">${bm ? eurS(bmG) : '—'}</div></div>
       </div>
-      ${bm ? `<div class="callout mt ${diff >= 0 ? '' : 'warn'}">${diff >= 0 ? '🏆 Le ganas al índice por <b>' + eur(diff) + '</b>' : 'El índice te gana por <b>' + eur(-diff) + '</b>'}. Comparado con haber comprado el ETF iShares Core MSCI World (EUNL) los mismos días y con las mismas cantidades.</div>` : `<div class="small mt">${CONN.worker ? 'Cargando el histórico del MSCI World…' : 'Conecta el servidor (⚙️) para compararte con el MSCI World.'}</div>`}
+      ${bm ? `<div class="callout mt ${diff >= 0 ? '' : 'warn'}">${diff >= 0 ? '🏆 Le ganas al índice por <b>' + eur(diff) + '</b>' : 'El índice te gana por <b>' + eur(-diff) + '</b>'}. Comparado con haber comprado el ETF iShares Core MSCI World (EUNL) los mismos días y con las mismas cantidades${A.sin ? ' (sin las compras de Airbus)' : ''}.</div>` : `<div class="small mt">${CONN.worker ? 'Cargando el histórico del MSCI World…' : 'Conecta el servidor (⚙️) para compararte con el MSCI World.'}</div>`}
     </div>
-    <div class="card span2"><div class="chead"><div><h2>Tú contra el índice</h2><div class="sub">Valor de tus acciones + dividendos cobrados, frente al mismo dinero invertido en el MSCI World</div></div>
-      <div class="legend"><span><i style="background:var(--s1)"></i>Tu cartera</span>${bm ? '<span><i style="background:var(--s2)"></i>MSCI World</span>' : ''}<span><i style="background:var(--ink-3)"></i>Invertido</span></div></div>
+    <div class="card span2"><div class="chead"><div><h2>Tú contra el índice</h2><div class="sub">Valor de ${A.sin ? 'tus acciones sin Airbus' : 'tus acciones'} + dividendos cobrados, frente al mismo dinero invertido en el MSCI World</div></div>${airSeg()}</div>
+      <div class="legend" style="margin-bottom:8px"><span><i style="background:var(--s1)"></i>Tu cartera${A.sin ? ' sin Airbus' : ''}</span>${bm ? '<span><i style="background:var(--s2)"></i>MSCI World</span>' : ''}<span><i style="background:var(--ink-3)"></i>Invertido</span></div>
       <div class="chart" id="benchChart"></div></div>
   </div>`;
 }
 function afterResumen() {
   const E = evoMerged(); if (!E.length) return;
-  const bm = benchmark(), bc = document.getElementById('benchChart');
+  const bm = benchmark(cartV().ex), bc = document.getElementById('benchChart');
   if (bc) {
-    const series = [{ name: 'Tu cartera', color: '--s1', values: E.map(e => (e.acc ?? e.valor) + (e.div || 0)) }];
+    const A = cartV(), sinOk = A.sin && E.every(e => isNum(e.valSin) && isNum(e.invSin));
+    const series = [{ name: A.sin ? 'Tu cartera sin Airbus' : 'Tu cartera', color: '--s1', values: sinOk ? E.map(e => e.valSin + divAt(e.f, A.ex)) : E.map(e => (e.acc ?? e.valor) + (e.div || 0)) }];
     if (bm) series.push({ name: 'MSCI World', color: '--s2', values: bm.series });
-    series.push({ name: 'Invertido', color: '--ink-3', values: E.map(e => e.invAcc ?? e.invertido), dash: true });
+    series.push({ name: 'Invertido', color: '--ink-3', values: sinOk ? E.map(e => e.invSin) : E.map(e => e.invAcc ?? e.invertido), dash: true });
     lineChart(bc, { labels: E.map(evoLabel), series, height: 230, tipTitle: i => fmtDate(E[i].f) });
   }
   lineChart(document.getElementById('evoChart'), { labels: E.map(evoLabel), series: [{ name: 'Valor', color: '--s1', values: E.map(e => e.valor), area: true }, { name: 'Invertido', color: '--ink-3', values: E.map(e => e.invertido), dash: true }], tipTitle: i => fmtDate(E[i].f), extra: i => `<div style="margin-top:4px">Ganancia: <b class="${cls(E[i].valor - E[i].invertido)}">${eurS(E[i].valor - E[i].invertido)}</b> · ${pctS(E[i].rent)}</div>` });
 }
 
 function viewCartera() {
-  const C = V.C, pos = [...V.pos], S = UI.sort;
+  const A = cartV(), C = A.C, VP = vivas(A.pos), pos = [...VP], S = UI.sort;
   pos.sort((a, b) => { const x = a[S.k], y = b[S.k]; if (typeof x === 'string' || typeof y === 'string') return S.d * String(x ?? '').localeCompare(String(y ?? '')); return S.d * ((x ?? -1e9) - (y ?? -1e9)); });
-  const maxW = Math.max(...V.pos.map(p => p.peso || 0));
-  const win = [...V.pos].sort((a, b) => b.plus - a.plus), mx = Math.max(...win.map(w => Math.abs(w.plus)));
+  const maxW = Math.max(...VP.map(p => p.peso || 0));
+  const win = [...VP].sort((a, b) => b.plus - a.plus), mx = Math.max(...win.map(w => Math.abs(w.plus)));
   const th = (k, l, n) => `<th class="sort ${n ? 'n' : ''}" data-k="${k}">${l}${S.k === k ? (S.d < 0 ? ' ↓' : ' ↑') : ''}</th>`;
   return `
+  <div class="chead" style="margin-bottom:10px;align-items:center"><div><h2>Tus acciones</h2><div class="sub">${A.sin ? 'Sin Airbus: pesos y totales sin contarlo' : 'Con Airbus'}</div></div>${airSeg()}</div>
   <div class="grid g4">
-    ${kpi('Valor de tus acciones', eur(C.valor), V.pos.length + ' empresas')}
+    ${kpi('Valor de tus acciones', eur(C.valor), VP.length + ' empresas')}
     ${kpi('Coste', eur(C.coste), 'con comisiones')}
     ${kpi('Plusvalía', `<span class="${cls(C.plusvalia)}">${eurS(C.plusvalia)}</span>`, delta(C.plusPct))}
     ${kpi('Rentabilidad total', `<span class="${cls(C.rentTotal)}">${pctS(C.rentTotal)}</span>`, '+ ' + eur(C.divCobrados) + ' en dividendos')}
@@ -1517,7 +1537,7 @@ function viewCartera() {
     <div class="card span2"><div class="chead"><div><h2>Mapa de tu cartera${liveDot(V.live)}</h2><div class="sub">Tamaño = lo que pesa cada empresa · color = ${(UI.tmMode || 'hoy') === 'hoy' ? 'cómo va hoy' : 'su plusvalía'} · pulsa para ver la ficha</div></div>
       <div class="seg" id="tmSeg"><button data-v="hoy" aria-pressed="${(UI.tmMode || 'hoy') === 'hoy'}">Hoy</button><button data-v="plus" aria-pressed="${UI.tmMode === 'plus'}">Plusvalía</button></div></div>
       <div class="tmap" id="tmap"></div><div class="tscale" id="tscale"></div></div>
-    <div class="card"><div class="chead"><div><h2>Reparto</h2><div class="sub">Valor de tus acciones hoy</div></div>
+    <div class="card"><div class="chead"><div><h2>Reparto</h2><div class="sub">Valor de tus acciones hoy${A.sin ? ' · sin Airbus' : ''}</div></div>
       <div class="seg" id="repSeg">${[['sector', 'Sector'], ['pais', 'País'], ['divisa', 'Divisa']].map(([k, l]) => `<button data-v="${k}" aria-pressed="${(UI.repTab || 'sector') === k}">${l}</button>`).join('')}</div></div>
       <div id="repDonut">${donut(repItems())}</div></div>
   </div>
@@ -1571,18 +1591,18 @@ function fondosCard() {
 function repItems() {
   const k = UI.repTab || 'sector', acc = {};
   const key = p => k === 'sector' ? (p.sector || (SEGMAP[p.tk] || {})['Sector'] || 'Sin sector') : k === 'pais' ? ((SEGMAP[p.tk] || {})['Mercado'] || 'Otro') : ({ EUR: 'Euro (€)', USD: 'Dólar ($)', GBX: 'Libra (£)', GBP: 'Libra (£)' }[p.div] || p.div || '—');
-  V.pos.forEach(p => { if (isNum(p.valor)) acc[key(p)] = (acc[key(p)] || 0) + p.valor; });
+  vivas(cartV().pos).forEach(p => { if (isNum(p.valor)) acc[key(p)] = (acc[key(p)] || 0) + p.valor; });
   return foldOthers(Object.entries(acc).map(([l, v]) => ({ l, v })));
 }
 function drawTreemap() {
   const el = document.getElementById('tmap'); if (!el) return;
   const mode = UI.tmMode || 'hoy', W = el.clientWidth || 600, H = W < 560 ? 300 : 340;
-  const items = V.pos.filter(p => p.valor > 0).sort((a, b) => b.valor - a.valor).map(p => ({ v: p.valor, p }));
+  const TP = cartV().pos, items = TP.filter(p => p.valor > 0).sort((a, b) => b.valor - a.valor).map(p => ({ v: p.valor, p }));
   const lim = mode === 'hoy' ? 0.03 : 0.3, val = p => mode === 'hoy' ? p.hoy : p.plusPct;
   el.style.height = H + 'px';
   el.innerHTML = squarify(items, W, H).map(r => { const p = r.p, x = val(p), big = r.w > 70 && r.h > 44, mid = r.w > 44 && r.h > 26;
     return `<div class="t" data-fic="${esc(p.tk)}" data-tk="${esc(p.tk)}" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;background:${heat(x, lim)}">${mid ? `<div class="n">${esc(big ? p.emp : p.tk)}</div><div class="p ${cls(x)}">${pctS(x, mode === 'hoy' ? 2 : 1)}</div>${big && r.h > 62 ? `<div class="e">${eur(p.valor)}</div>` : ''}` : ''}</div>`; }).join('');
-  el.querySelectorAll('.t').forEach(t => { const p = V.pos.find(q => q.tk === t.dataset.tk);
+  el.querySelectorAll('.t').forEach(t => { const p = TP.find(q => q.tk === t.dataset.tk);
     t.addEventListener('mousemove', ev => showTip(`<div class="t">${esc(p.emp)} · ${esc(p.tk)}</div><div>Valor: <b>${eur(p.valor)}</b> · peso ${pct(p.peso)}</div><div>Hoy: <b class="${cls(p.hoy)}">${pctS(p.hoy, 2)}</b> (${eurS(p.hoyE, 2)})</div><div>Plusvalía: <b class="${cls(p.plus)}">${eurS(p.plus)}</b> · ${pctS(p.plusPct)}</div>`, ev));
     t.addEventListener('mouseleave', hideTip); });
   const sc = document.getElementById('tscale');
@@ -1723,10 +1743,16 @@ function afterBuscador() {
 }
 
 function viewDividendos() {
-  const K = DATA.cal, C = V.C, Y = DATA.cobrosAnio.find(a => a.anio === K.anio) || DATA.cobrosAnio[0] || {};
+  const K = DATA.cal, A = cartV(), C = A.C;
+  // Cobrado del año sumado de la tabla de cobros (así no depende de que el Excel esté recalculado)
+  const Y = (() => { const yc = (DATA.cobros || []).filter(c => isNum(c.f) && sd(c.f).getUTCFullYear() === K.anio); if (!yc.length) return DATA.cobrosAnio.find(a => a.anio === K.anio) || DATA.cobrosAnio[0] || {};
+    const neto = yc.reduce((a, c) => a + (c.neto || 0), 0), bruto = yc.reduce((a, c) => a + (c.bruto || 0), 0); return { n: yc.length, neto, bruto, ret: bruto - neto }; })();
+  const lim12 = Math.floor((Date.now() - 365.25 * 86400000) / 86400000) + 25569, c12 = {};
+  (DATA.cobros || []).forEach(c => { if (isNum(c.f) && c.f >= lim12 && isNum(c.neto)) c12[c.tk] = (c12[c.tk] || 0) + c.neto; });
   const cobros = [...DATA.cobros].sort((a, b) => b.f - a.f);
   const rows = [...DATA.calPos].sort((a, b) => b.anual - a.anual), mx = Math.max(...rows.map(r => r.anual));
   return `
+  <div class="chead" style="margin-bottom:10px;align-items:center"><div><h2>Tus dividendos</h2><div class="sub">La rentabilidad sobre lo pagado, ${A.sin ? 'sin Airbus' : 'con Airbus'}</div></div>${airSeg()}</div>
   <div class="grid g4">
     ${kpi('Estimado al año (bruto)', eur(K.totEst), eur(K.totEst / 12) + ' al mes de media')}
     ${kpi('Cobrado ' + esc(K.anio) + ' (neto)', eur(Y.neto), eur(Y.bruto) + ' bruto · ' + nf0.format(Y.n || 0) + ' cobros')}
@@ -1747,9 +1773,9 @@ function viewDividendos() {
       return `<div class="m ${cur ? 'now' : past ? 'past' : ''}"><div class="h"><span>${m}</span>${cur ? '<span style="color:var(--accent)">ahora</span>' : ''}</div><div class="a">${eur(K.est[i])}</div><div class="c">${K.cob[i] ? 'cobrado ' + eur(K.cob[i]) : past ? 'sin cobros' : who.length ? who.length + ' empresa' + (who.length > 1 ? 's' : '') : 'sin pagos'}</div>
         <div class="who">${who.slice(0, 6).map(r => `<span data-fic="${esc(r.tk)}" title="${esc(r.emp)}" style="cursor:pointer">${logo(r.tk, r.emp, 'sm')}</span>`).join('')}${who.length > 6 ? `<span class="small" style="align-self:center">+${who.length - 6}</span>` : ''}</div></div>`; }).join('')}</div></div>
   <div class="grid g2 mt">
-    <div class="card flush"><div class="chead"><div><h2>Quién te paga</h2><div class="sub">Dividendo anual estimado y meses de cobro</div></div></div>
-      <div class="tbl"><table><thead><tr><th>Empresa</th><th class="n">Al año</th><th>E F M A M J J A S O N D</th></tr></thead><tbody>
-      ${rows.map(r => `<tr class="click" data-fic="${esc(r.tk)}"><td>${coCell(r.tk, r.emp)}</td><td class="n"><span class="wbar"><span style="width:${r.anual / mx * 100}%"></span></span>${eur(r.anual)}</td>
+    <div class="card flush"><div class="chead"><div><h2>Quién te paga</h2><div class="sub">Cobrado (neto) en los últimos 12 meses, dividendo anual estimado y meses de cobro</div></div></div>
+      <div class="tbl"><table><thead><tr><th>Empresa</th><th class="n">Cobrado 12 m</th><th class="n">Al año</th><th>E F M A M J J A S O N D</th></tr></thead><tbody>
+      ${rows.map(r => `<tr class="click" data-fic="${esc(r.tk)}"><td>${coCell(r.tk, r.emp)}</td><td class="n">${c12[r.tk] ? eur(c12[r.tk]) : '—'}</td><td class="n"><span class="wbar"><span style="width:${r.anual / mx * 100}%"></span></span>${eur(r.anual)}</td>
         <td style="white-space:nowrap">${r.meses.map((on, i) => `<span title="${MES[i]}" style="display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:3px;background:${on ? 'var(--s1)' : 'var(--chip)'}"></span>`).join('')}</td></tr>`).join('')}
       </tbody></table></div>
     </div>
@@ -2020,20 +2046,13 @@ function viewGastos() {
       ${G.catTotal ? `<div class="callout mt">Total: <b>${eur(G.catTotal.real)}</b> de ${eur(G.catTotal.pres)} presupuestados a la fecha · ${esc(G.catTotal.estado || '')}</div>` : ''}
     </div>
     <div>
-      <div class="card"><div class="chead"><div><h2>Topes de gasto</h2><div class="sub">Tus palancas del año · raya = tope anual</div></div></div>
-        ${G.topes.map(t => `<div class="brow"><div class="lab" title="${esc(t.que || '')}">${esc(t.p)}<small>${esc(t.estado || '')}</small></div>
-          <div class="prog"><span style="width:${Math.min(1, (t.pct || 0) / tScale) * 100}%;background:var(${ST_COL(t.estado)})"></span><span class="tick" style="left:${1 / tScale * 100}%"></span></div>
-          <div class="v"><b>${eur(t.gastado)}</b> / ${eur(t.tope)}<br><span class="${(t.margen || 0) < 0 ? 'down' : 'up'}" style="font-size:12px">${(t.margen || 0) < 0 ? 'te pasas ' + eur(-t.margen) : 'quedan ' + eur(t.margen)}</span></div></div>`).join('')}
-      </div>
-      <div class="card mt"><div class="chead"><div><h2>Lo que más se desvía</h2><div class="sub">Subcategorías por encima de su presupuesto</div></div></div>
+      <div class="card"><div class="chead"><div><h2>Lo que más se desvía</h2><div class="sub">Subcategorías por encima de su presupuesto</div></div></div>
         <ul class="list">${G.desv.slice(0, 8).map(d => `<li style="align-items:center"><div class="body"><div class="ttl" style="font-weight:500">${esc(d.s)}</div><div class="txt">${eur(d.real)} gastado · presupuesto ${eur(d.pres)}</div></div><div class="val"><b class="down">+${eur(d.desv)}</b></div></li>`).join('')}</ul>
       </div>
     </div>
   </div>
   ${G.anual.length ? `<div class="card mt"><div class="chead"><div><h2>Año a año</h2><div class="sub">Ingresos y gasto de cada año · pasa el ratón para ver el ahorro</div></div>
-    <div class="legend"><span><i style="background:var(--s1)"></i>Ingresos</span><span><i style="background:var(--s2)"></i>Gasto</span></div></div><div class="chart" id="gAnual"></div></div>` : ''}
-  ${G.avisos.length ? `<div class="card mt"><div class="chead"><div><h2>Avisos de tu Excel de gastos</h2></div></div>
-    <ul class="list">${G.avisos.map(a => `<li><span class="ic info">i</span><div class="body" style="font-size:13.5px">${esc(a.l)}</div><div class="val"><b>${isNum(a.v) ? (Math.abs(a.v) >= 100 ? eur(a.v) : nf0.format(a.v)) : esc(a.v ?? '')}</b></div></li>`).join('')}</ul></div>` : ''}`;
+    <div class="legend"><span><i style="background:var(--s1)"></i>Ingresos</span><span><i style="background:var(--s2)"></i>Gasto</span></div></div><div class="chart" id="gAnual"></div></div>` : ''}`;
 }
 function afterGastos() {
   const $ = id => document.getElementById(id), G = GASTOS;
@@ -2292,7 +2311,7 @@ function render() {
   renderNav();
   const [v, a] = VIEWS[UI.tab];
   const focusId = document.activeElement && document.activeElement.id, selStart = document.activeElement && document.activeElement.selectionStart;
-  try { document.getElementById('view').innerHTML = v(); a(); }
+  try { document.getElementById('view').innerHTML = v(); a(); wireAir(); }
   catch (e) { console.error(e); document.getElementById('view').innerHTML = `<div class="card err">No he podido mostrar esta sección: ${esc(e.message)}</div>`; }
   if (focusId === 'bText') { const t = document.getElementById('bText'); if (t) { t.focus(); try { t.setSelectionRange(selStart, selStart); } catch (e) {} } }
   if (UI.ficha) renderFicha(); else if (UI.panel === 'avisos') renderAvisos();
