@@ -1559,14 +1559,16 @@ function viewResumen() {
     </div>
   </div>
   ${perfCard()}
-  ${(() => { const S = cartV(true), bc = benchmark(), bs = benchmark(S.ex), r = (bm, inv) => bm && inv ? (bm.val - inv) / inv : null, mc = r(bc, C.coste), ms = r(bs, S.C.coste);
+  ${(() => { const S = cartV(true), bc = benchmark(), bs = benchmark(S.ex), r = (bm, inv) => bm && inv ? (bm.val - inv) / inv : null, mc = r(bc, C.coste), ms = r(bs, S.C.coste),
+      idx = benchList().map(B => ({ n: B.def.name, c: r(benchmark([], B), C.coste), s: r(benchmark(S.ex, B), S.C.coste) }));
     return `<div class="card mt"><div class="chead"><div><h2>Dependencia de Airbus</h2><div class="sub">${esc(C.sinAir.nota || '')}</div></div></div>
       <div class="grid g3" style="gap:12px">
         <div class="card kpi sm" style="box-shadow:none;background:var(--surface-2)"><div class="l">Con Airbus · con dividendos</div><div class="v ${cls(C.rentTotal)}">${pctS(C.rentTotal)}</div></div>
         <div class="card kpi sm" style="box-shadow:none;background:var(--surface-2)"><div class="l">Sin Airbus · con dividendos</div><div class="v ${cls(S.C.rentTotal)}">${pctS(S.C.rentTotal)}</div></div>
-        <div class="card kpi sm" style="box-shadow:none;background:var(--surface-2)"><div class="l">MSCI World · mismo dinero y fechas · dividendos reinvertidos</div><div class="v ${cls(mc)}">${bc ? pctS(mc) : '—'}</div><div class="f">${bs ? `con tu dinero sin Airbus: <b class="${cls(ms)}">${pctS(ms)}</b>` : CONN.worker ? 'Cargando el histórico…' : 'Conecta el servidor (⚙️)'}</div></div>
+        <div class="card kpi sm" style="box-shadow:none;background:var(--surface-2)"><div class="l">Índices · mismo dinero y fechas · dividendos reinvertidos</div>${idx.length ? `<div class="f" style="margin-top:6px;line-height:1.7">${idx.map(x => `${esc(x.n)}: <b class="${cls(x.c)}">${pctS(x.c)}</b> · sin Airbus <b class="${cls(x.s)}">${pctS(x.s)}</b>`).join('<br>')}</div>` : `<div class="v">—</div><div class="f">${CONN.worker ? 'Cargando el histórico…' : 'Conecta el servidor (⚙️)'}</div>`}</div>
       </div>
-      ${bs && isNum(S.C.rentTotal) && isNum(ms) ? `<div class="callout mt ${S.C.rentTotal >= ms ? '' : 'warn'}">${S.C.rentTotal >= ms ? '🏆 Sin Airbus también le ganas al MSCI World' : 'Sin Airbus, el MSCI World te gana'} (${pctS(S.C.rentTotal)} con dividendos frente a ${pctS(ms)}).</div>` : ''}
+      ${idx.length && isNum(S.C.rentTotal) ? (() => { const gana = idx.filter(x => isNum(x.s) && S.C.rentTotal >= x.s).map(x => x.n), pierde = idx.filter(x => isNum(x.s) && S.C.rentTotal < x.s).map(x => x.n), y = l => l.join(', ').replace(/, ([^,]*)$/, ' y $1');
+        return `<div class="callout mt ${pierde.length ? 'warn' : ''}">${gana.length ? `🏆 Sin Airbus le ganas ${y(gana.map(n => 'al ' + n))}` : ''}${gana.length && pierde.length ? '; ' : ''}${pierde.length ? `sin Airbus te gana${pierde.length > 1 ? 'n' : ''} ${y(pierde.map(n => 'el ' + n))}` : ''} (tú ${pctS(S.C.rentTotal)} con dividendos).</div>`; })() : ''}
       <div class="callout mt">Fondos/ETFs: <b>${pct(T.pesoFondos, 0)}</b> de tu inversión · objetivo <b>${pct(P.objIndex, 0)}</b></div>
     </div>`; })()}`;
 }
@@ -1585,7 +1587,7 @@ function perfCard() {
       <div class="small mt">Comparado con haber comprado el ETF de cada índice los mismos días y con las mismas cantidades${A.sin ? ' (sin las compras de Airbus)' : ''}.</div>` : `<div class="small mt">${CONN.worker ? 'Cargando el histórico de los índices…' : 'Conecta el servidor (⚙️) para compararte con el MSCI World, el IBEX 35 y el S&P 500.'}</div>`}
     </div>
     <div class="card span2"><div class="chead"><div><h2>Tú contra los índices</h2><div class="sub">Valor de ${A.sin ? 'tus acciones sin Airbus' : 'tus acciones'} <b>con los dividendos cobrados</b>, frente al mismo dinero invertido en ${bms.length ? bms.map(b => b.name).join(', ').replace(/, ([^,]*)$/, ' y $1') : 'el MSCI World'} · cierre de cada ${evoDaily() ? 'día' : 'mes'}</div></div>${airSeg()}</div>
-      <div class="legend" style="margin-bottom:8px"><span><i style="background:var(--s1)"></i>Tu cartera${A.sin ? ' sin Airbus' : ''} (con dividendos)</span>${bms.map(b => `<span><i style="background:var(${b.color})"></i>${esc(b.name)} (div. reinvertidos)</span>`).join('')}<span><i style="background:var(--ink-3)"></i>Invertido</span></div>
+      <div class="legend" style="margin-bottom:8px"><span><i style="background:var(--s1)"></i>Tu cartera${A.sin ? ' sin Airbus' : ''} (con dividendos)<b>${eur(inv + tu)}</b> <span class="${cls(tu)}">${pctS(inv ? tu / inv : null)}</span></span>${bms.map(b => `<span><i style="background:var(${b.color})"></i>${esc(b.name)} (div. reinvertidos)<b>${eur(b.val)}</b> <span class="${cls(b.val - inv)}">${pctS(inv ? b.val / inv - 1 : null)}</span></span>`).join('')}<span><i style="background:var(--ink-3)"></i>Invertido<b>${eur(inv)}</b></span></div>
       <div class="chart" id="benchChart"></div></div>
   </div>`;
 }
