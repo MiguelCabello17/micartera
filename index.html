@@ -236,6 +236,11 @@ tr.click:hover td { background: var(--surface-2); }
 .err { color: var(--bad); margin-top: 12px; font-size: 13px; }
 .hidden { display: none !important; }
 .mkts { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 0; padding: 0; overflow: hidden; }
+.facts.f4 { grid-template-columns: repeat(4, minmax(0,1fr)); }
+@media (max-width: 560px) { .facts.f4 { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+.fold { display: flex; width: 100%; align-items: center; gap: 12px; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.fold .chev { margin-left: auto; color: var(--ink-2); font-size: 18px; transition: transform .2s; }
+.fold[aria-expanded="true"] .chev { transform: rotate(180deg); }
 .mkt { padding: 12px 14px; border-right: 1px solid var(--grid); border-bottom: 1px solid var(--grid); min-width: 0; }
 .field { display: grid; gap: 6px; margin-top: 12px; }
 .field label { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
@@ -510,11 +515,11 @@ function parseWorkbook(wb) {
     D.ops = table(ws, hr, 'B', 'O', 'Fecha').filter(o => isNum(o['Fecha'])).map(o => ({ f: o['Fecha'], tk: o['Ticker'], emp: o['Empresa'], tipo: o['Tipo'], acc: o['Acciones'], precio: o['Precio (divisa local)'], com: o['Comisión (divisa local)'], div: o['Divisa'], fx: o['Tipo de cambio a €'], eur: o['Importe (€)'] })); });
   // Mis fondos: registro de compras (tabla tFondos). Se agrupa por producto: participaciones, aportado y valor según el Excel
   opt(() => { const ws = sheet('Mis fondos'), hr = findRow(ws, 'B', 'Fecha', 1, 40); if (!hr) return;
-    const rows = table(ws, hr, 'B', 'P').filter(o => o['Producto'] && (isNum(o['Importe (€)']) || isNum(o['Participaciones'])));
+    const rows = table(ws, hr, 'B', 'Q').filter(o => o['Producto'] && (isNum(o['Importe (€)']) || isNum(o['Participaciones'])));
     const by = {};
-    rows.forEach(o => { const k = o['Producto'], f = by[k] ||= { prod: k, indice: o['Índice'], isin: o['ISIN'], tipo: o['Tipo'], part: 0, aport: 0, valor: 0, precio: null, n: 0, f0: null };
+    rows.forEach(o => { const k = o['Producto'], f = by[k] ||= { prod: k, indice: o['Índice'], isin: o['ISIN'], tipo: o['Tipo'], part: 0, aport: 0, valor: 0, pend: 0, precio: null, n: 0, f0: null };
       f.part += isNum(o['Participaciones']) ? o['Participaciones'] : 0; f.aport += isNum(o['Aportación neta (€)']) ? o['Aportación neta (€)'] : 0; f.valor += isNum(o['Valor actual (€)']) ? o['Valor actual (€)'] : 0;
-      if (isNum(o['Precio actual'])) f.precio = o['Precio actual']; if (!f.indice && o['Índice']) f.indice = o['Índice']; f.n++; if (isNum(o['Fecha']) && (!f.f0 || o['Fecha'] < f.f0)) f.f0 = o['Fecha']; });
+      if (/pendiente/i.test(String(o['Estado'] || '')) && isNum(o['Importe (€)'])) f.pend += o['Importe (€)']; if (isNum(o['Precio actual'])) f.precio = o['Precio actual']; if (!f.indice && o['Índice']) f.indice = o['Índice']; f.n++; if (isNum(o['Fecha']) && (!f.f0 || o['Fecha'] < f.f0)) f.f0 = o['Fecha']; });
     D.fondos = Object.values(by).filter(f => Math.abs(f.part) > 1e-9 || Math.abs(f.valor) > 0.5); D.fondosOps = rows.length; });
   // Proyección a 50 años
   opt(() => { const ws = sheet('Proyección'), g = G(ws), n = N(ws);
@@ -580,7 +585,7 @@ let DATA = null, META = null, HANDLE = null, POLL = null, SEGMAP = {};
 const UI = { tab: 'resumen', ficha: null, sort: { k: 'valor', d: -1 }, q: { text: '', lista: '', mercado: '', sector: '', ver: '', calidad: false, cartera: false, sort: 'puntos' }, bsort: { k: 'Puntos de compra', d: -1 }, mkTab: 'fondos' };
 try { Object.assign(UI, JSON.parse(localStorage.getItem('micartera.ui') || '{}'), { ficha: null, panel: null }); } catch (e) {}
 if (UI.tab === 'salud') { UI.tab = 'plan'; UI.planTab = 'salud'; }
-const saveUI = () => { try { localStorage.setItem('micartera.ui', JSON.stringify({ tab: UI.tab, q: UI.q, sort: UI.sort, bsort: UI.bsort, mkTab: UI.mkTab, planTab: UI.planTab, gRange: UI.gRange, tmMode: UI.tmMode, repTab: UI.repTab, dySort: UI.dySort })); } catch (e) {} };
+const saveUI = () => { try { localStorage.setItem('micartera.ui', JSON.stringify({ tab: UI.tab, q: UI.q, sort: UI.sort, bsort: UI.bsort, mkTab: UI.mkTab, mkOpen: UI.mkOpen, planTab: UI.planTab, gRange: UI.gRange, tmMode: UI.tmMode, repTab: UI.repTab, dySort: UI.dySort })); } catch (e) {} };
 
 function setSync(state, txt) {
   const el = document.getElementById('sync'); el.className = 'sync ' + (state || '');
@@ -1055,8 +1060,8 @@ function derive() {
   // lo mismo que se ha movido el ETF del mismo índice desde que guardaste el Excel (y su «hoy» es el del ETF)
   const fondos = (DATA.fondos || []).map(f => {
     const ix = (DATA.mk.indices || []).find(i => norm(i['Índice'] || '') === norm(f.indice || '')) || {}, sym = etfSym(ix['ETF que lo sigue (vivo)']), q = has && sym && LIVE[sym], p0 = ix['Precio ETF'];
-    const k = q && isNum(q.p) && isNum(p0) && p0 > 0 ? q.p / p0 : 1, valor = f.valor * k, hoy = q && isNum(q.pc) && q.pc ? q.p / q.pc - 1 : (isNum(ix['Hoy']) ? ix['Hoy'] : null);
-    return { ...f, valor, valorXl: f.valor, gan: valor - f.aport, rent: f.aport > 0 ? valor / f.aport - 1 : null, hoy, hoyE: isNum(hoy) ? valor - valor / (1 + hoy) : 0, live: k !== 1, etf: ix['ETF que lo sigue (vivo)'] };
+    const k = q && isNum(q.p) && isNum(p0) && p0 > 0 ? q.p / p0 : 1, pend = Math.min(f.pend || 0, f.valor), inv = (f.valor - pend) * k, valor = inv + pend, hoy = q && isNum(q.pc) && q.pc ? q.p / q.pc - 1 : (isNum(ix['Hoy']) ? ix['Hoy'] : null);
+    return { ...f, valor, valorXl: f.valor, pend, gan: valor - f.aport, rent: f.aport > 0 ? valor / f.aport - 1 : null, hoy, hoyE: isNum(hoy) && inv > 0 ? inv - inv / (1 + hoy) : 0, live: k !== 1 && inv > 0, etf: ix['ETF que lo sigue (vivo)'], sp: q && q.sp };
   });
   const tf = fondos.reduce((a, f) => a + f.valor, 0), F = { list: fondos, valor: tf, aport: fondos.reduce((a, f) => a + f.aport, 0), hoyE: fondos.reduce((a, f) => a + f.hoyE, 0) };
   F.gan = F.valor - F.aport; F.rent = F.aport > 0 ? F.valor / F.aport - 1 : null; F.rentHoy = F.valor - F.hoyE ? F.hoyE / (F.valor - F.hoyE) : null;
@@ -1587,45 +1592,52 @@ function drawTreemap() {
 function viewMercados() {
   const M = mkLive();
   const fk = (k) => k.t === 'pct' ? `<span class="${cls(k.v)}">${pctS(k.v, k.l && /hoy/i.test(k.l) ? 2 : 1)}</span>` : k.t === 'eur' ? eur(k.v) : nf0.format(k.v ?? 0);
-  const idx = M.indices, maxY = Math.max(...idx.map(i => Math.abs(i['2026 (€)'] || 0))), maxD = Math.max(...idx.map(i => Math.abs(i['Desde máx. 52 sem.'] || 0)));
+  const kpis = M.kpis.filter(k => !/^Aportación/i.test(k.l || ''));
   const tot = M.compra.reduce((a, c) => a + (c['€ este mes'] || 0), 0);
   const cols = ['--s1', '--s2', '--s3', '--s4'];
   return `
-  ${LIVE_AT ? `<div class="chead"><div><h2>Mercados ahora</h2><div class="sub">En vivo · se actualiza cada minuto</div></div></div>${marketsStrip()}<div class="mt"></div>` : `<div class="callout" style="margin-bottom:16px">Conecta el servidor en ⚙️ Conexiones para ver los mercados y los índices en vivo.</div>`}
-  <div class="grid g6">${M.kpis.map(k => `<div class="card kpi sm"><div class="l">${esc(k.l)}</div><div class="v">${fk(k)}</div><div class="f">${esc(k.s || '')}</div></div>`).join('')}</div>
-  <div class="callout mt">${esc(clean(M.msg || ''))}</div>
-  <div class="card flush mt"><div class="chead"><div><h2>Índices</h2><div class="sub">${esc(clean(M.estado || ''))} · rentabilidad en € desde el 31-dic-2025</div></div></div>
-    <div class="tbl"><table><thead><tr><th>Índice</th><th class="n">Hoy</th><th>Año 2026</th><th>Desde máx. 52 sem.</th><th>Señal</th><th class="n">Ranking</th><th>Para comprarlo</th></tr></thead><tbody>
-    ${idx.map(i => { const y = i['2026 (€)'], d = i['Desde máx. 52 sem.']; return `<tr>
-      <td style="white-space:nowrap"><div class="nm" style="font-weight:600">${esc(i['Índice'])}${liveDot(i.__live)}</div><div class="small">${esc(i['Zona'])}</div></td>
-      <td class="n ${cls(i['Hoy'])}"><div style="display:flex;gap:8px;align-items:center;justify-content:flex-end">${i.__sp ? spark(i.__sp, 50, 18) : ''}${pctS(i['Hoy'], 2)}</div></td>
-      <td style="white-space:nowrap"><span class="wbar" style="width:70px"><span style="width:${Math.abs(y || 0) / maxY * 100}%;background:var(${y >= 0 ? '--up' : '--down'})"></span></span><b class="${cls(y)}" style="font-variant-numeric:tabular-nums">${pctS(y)}</b></td>
-      <td style="white-space:nowrap"><span class="wbar" style="width:70px"><span style="width:${Math.abs(d || 0) / maxD * 100}%;background:var(--s2)"></span></span><span style="font-variant-numeric:tabular-nums">${pctS(d)}</span></td>
-      <td>${emojiPill(i['Señal'])}</td>
-      <td class="n">${isNum(i['Ranking oportunidad']) ? '#' + i['Ranking oportunidad'] : '—'}</td>
-      <td style="min-width:200px"><div style="font-size:13px">${esc(i['Fondo indexado para comprar'])}</div>${isNum(i['Comisión fondo']) ? `<div class="small">TER ${pct(i['Comisión fondo'], 2)}</div>` : ''}</td></tr>`; }).join('')}
-    </tbody></table></div>
-  </div>
-  <div class="grid g3 mt">
-    <div class="card span2"><div class="chead"><div><h2>Compra de fondos de este mes</h2><div class="sub">${M.fixed ? 'Tus 4 fondos fijos · el dinero va primero al que está más por debajo de su peso objetivo' : 'Núcleo fijo + 3 satélites que elige el panel'} · total ${eur(tot)}</div></div></div>
-      <div class="stack" style="height:16px;margin-top:0">${M.compra.map((c, i) => `<span style="flex:${c['€ este mes']};background:var(${cols[i % 4]})"></span>`).join('')}</div>
-      <ul class="list">${M.compra.map((c, i) => `<li style="align-items:center"><span class="dot" style="background:var(${cols[i % 4]});width:10px;height:10px"></span><div class="body"><div class="ttl">${esc(c['Índice'])} <span class="small">· ${esc(c['Papel'])}</span></div><div class="txt">${esc(c['Comprar (fondo o ETF)'])} · TER ${pct(c['Comisión'], 2)}</div></div><div title="${M.fixed ? 'Solo informativa: no cambia el reparto' : ''}">${emojiPill(c['Señal'])}</div><div class="val"><b>${eur(c['€ este mes'])}</b><br>${M.fixed ? 'objetivo ' : ''}${pct(c['Peso'], 0)}</div></li>`).join('')}</ul>
-      ${M.fixed ? '<div class="small mt">Mismo cálculo que tu Excel: cuanto más lejos esté un fondo de su peso, más dinero recibe; nunca se vende. La señal 🟢 es solo informativa.</div>' : ''}
-    </div>
-    <div class="card"><div class="chead"><div><h2>Claves</h2><div class="sub">Del panel de mercados</div></div></div>
-      <ul class="list">${M.consejos.map(c => `<li><span class="ic info">i</span><div class="body txt" style="margin:0;color:var(--ink)">${esc(c)}</div></li>`).join('')}</ul>
-    </div>
-  </div>
-  <div class="card flush mt"><div class="chead"><div><h2>Comparador</h2><div class="sub">Fondos indexados y ETFs por índice</div></div>
-      <div class="seg" id="mkSeg"><button data-v="fondos" aria-pressed="${UI.mkTab === 'fondos'}">Fondos</button><button data-v="etfs" aria-pressed="${UI.mkTab === 'etfs'}">ETFs</button></div></div>
-    <div class="tbl">${UI.mkTab === 'fondos' ? `<table><thead><tr><th>Fondo</th><th>Índice</th><th class="n">TER</th><th class="n">2026</th><th class="n">Coste/año</th><th>Lectura</th></tr></thead><tbody>
-      ${M.fondos.map(f => `<tr><td><div style="font-weight:600">${esc(f['Fondo'])}</div><div class="small">${esc(f['ISIN'])}</div></td><td>${esc(f['Índice'])}</td><td class="n">${pct(f['Comisión (TER)'], 2)}</td><td class="n ${cls(f['2026'])}">${pctS(f['2026'])}</td><td class="n">${eur(f['Coste/año'])}</td><td class="small">${esc(f['Lectura'])}</td></tr>`).join('')}</tbody></table>`
-    : `<table><thead><tr><th>ETF</th><th>Replica</th><th class="n">TER</th><th class="n">Precio</th><th class="n">Hoy</th><th class="n">2026</th><th class="n">Desde máx.</th><th>Señal</th><th>Lectura</th></tr></thead><tbody>
-      ${M.etfs.map(f => `<tr><td style="font-weight:600">${esc(f['ETF'])}</td><td>${esc(f['Replica'])}</td><td class="n">${pct(f['Comisión (TER)'], 2)}</td><td class="n">${num(f['Precio'])}</td><td class="n ${cls(f['Hoy'])}">${pctS(f['Hoy'], 2)}</td><td class="n ${cls(f['2026'])}">${pctS(f['2026'])}</td><td class="n">${pctS(f['Desde máx. 52 sem.'])}</td><td>${emojiPill(f['Señal'])}</td><td class="small">${esc(f['Lectura'])}</td></tr>`).join('')}</tbody></table>`}
-    </div>
+  ${mercadosAhora()}
+  ${misFondosMk()}
+  <div class="grid g6 mt">${kpis.map(k => `<div class="card kpi sm"><div class="l">${esc(k.l)}</div><div class="v">${fk(k)}</div><div class="f">${esc(k.s || '')}</div></div>`).join('')}</div>
+  <div class="card mt"><div class="chead"><div><h2>Compra de fondos de este mes</h2><div class="sub">${M.fixed ? `Tus ${M.compra.length} fondos fijos · el dinero va primero al que está más por debajo de su peso objetivo` : 'Núcleo fijo + 3 satélites que elige el panel'} · total ${eur(tot)}</div></div></div>
+    <div class="stack" style="height:16px;margin-top:0">${M.compra.map((c, i) => `<span style="flex:${c['€ este mes']};background:var(${cols[i % 4]})"></span>`).join('')}</div>
+    <ul class="list">${M.compra.map((c, i) => `<li style="align-items:center"><span class="dot" style="background:var(${cols[i % 4]});width:10px;height:10px"></span><div class="body"><div class="ttl">${esc(c['Índice'])} <span class="small">· ${esc(c['Papel'])}</span></div><div class="txt">${esc(c['Comprar (fondo o ETF)'])} · TER ${pct(c['Comisión'], 2)}</div></div><div title="${M.fixed ? 'Solo informativa: no cambia el reparto' : ''}">${emojiPill(c['Señal'])}</div><div class="val"><b>${eur(c['€ este mes'])}</b><br>${M.fixed ? 'objetivo ' : ''}${pct(c['Peso'], 0)}</div></li>`).join('')}</ul>
+    ${M.fixed ? '<div class="small mt">Mismo cálculo que tu Excel: cuanto más lejos esté un fondo de su peso, más dinero recibe; nunca se vende. La señal 🟢 es solo informativa.</div>' : ''}
   </div>`;
 }
-function afterMercados() { document.querySelectorAll('#mkSeg button').forEach(b => b.addEventListener('click', () => { UI.mkTab = b.dataset.v; saveUI(); render(); })); }
+// Mercados ahora: desplegable (cerrado muestra el resumen del día; abierto, la lista como la de tus acciones)
+function mercadosAhora() {
+  if (!LIVE_AT) return `<div class="callout" style="margin-bottom:16px">Conecta el servidor en ⚙️ Conexiones para ver los mercados en vivo.</div>`;
+  const rows = MARKETS.map(([s, l]) => { const q = LIVE[s]; if (!q || !isNum(q.p)) return null; return { l, p: q.p, ch: isNum(q.pc) && q.pc ? q.p / q.pc - 1 : null, sp: q.sp || [] }; }).filter(Boolean);
+  const chs = rows.map(r => r.ch).filter(isNum), up = chs.filter(c => c > 0).length, avg = chs.length ? chs.reduce((a, b) => a + b, 0) / chs.length : null;
+  const open = !!UI.mkOpen;
+  return `<div class="card">
+    <button class="fold" id="mkFold" aria-expanded="${open}"><div><h2 style="font-size:15px;margin:0;font-weight:600">Mercados ahora</h2><div class="small" style="margin-top:2px">En vivo · media <b class="${cls(avg)}">${pctS(avg, 2)}</b> · ${up} suben, ${chs.length - up} bajan</div></div><span class="chev">⌄</span></button>
+    ${open ? `<ul class="list mt">${rows.map(r => { const d = r.p >= 1000 ? 0 : r.p >= 10 ? 2 : 4; return `<li style="align-items:center"><div class="body"><div class="ttl">${esc(r.l)}</div>${r.sp.length ? spark(r.sp, 64, 16) : ''}</div><div class="val"><b><span class="${cls(r.ch)}">${pctS(r.ch, 2)}</span></b><br>${NF(d, d).format(r.p)}</div></li>`; }).join('')}</ul>` : ''}
+  </div>`;
+}
+// Cómo van tus fondos (Excel › Mis fondos), en formato lista para el móvil
+function misFondosMk() {
+  const F = V.F || { list: [] }, M = mkLive(), obj = {}; (M.compra || []).forEach(c => obj[norm(c['Índice'] || '')] = c['Peso']);
+  if (!F.list.length) return `<div class="card mt"><div class="chead"><div><h2>Tus fondos</h2><div class="sub">Todavía no tienes fondos registrados en el Excel › Mis fondos</div></div></div></div>`;
+  const pend = F.list.reduce((a, f) => a + (f.pend || 0), 0);
+  return `<div class="card mt"><div class="chead"><div><h2>Tus fondos${liveDot(F.list.some(f => f.live))}</h2><div class="sub">De tu Excel › Mis fondos${F.list.some(f => f.live) ? ' · valor estimado en vivo con el ETF de cada índice' : ''}</div></div></div>
+    <div class="facts f4">
+      <div><span class="l" style="display:block">Valor</span><span class="v" style="display:block">${eur(F.valor)}</span></div>
+      <div><span class="l" style="display:block">Aportado</span><span class="v" style="display:block">${eur(F.aport)}</span></div>
+      <div><span class="l" style="display:block">Ganancia</span><span class="v ${cls(F.gan)}" style="display:block">${eurS(F.gan)}</span><span class="small ${cls(F.rent)}" style="display:block">${pctS(F.rent)}</span></div>
+      <div><span class="l" style="display:block">Hoy</span><span class="v ${cls(F.hoyE)}" style="display:block">${eurS(F.hoyE, 2)}</span><span class="small ${cls(F.rentHoy)}" style="display:block">${pctS(F.rentHoy, 2)}</span></div>
+    </div>
+    <ul class="list mt">${[...F.list].sort((a, b) => b.valor - a.valor).map(f => { const o = obj[norm(f.indice || '')], pe = f.pend > 0.5 && f.valor - f.pend < 0.5;
+      return `<li style="align-items:center"><div class="body"><div class="ttl" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.indice || f.prod)}</div>
+        <div class="txt" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.prod)}</div>
+        <div class="small">${pe ? '⏳ Orden pendiente de ejecutar' : `${nf2.format(f.part)} part. · aportado ${eur(f.aport)}`} · peso ${pct(f.peso, 1)}${isNum(o) ? ` / objetivo ${pct(o, 0)}` : ''}</div></div>
+        <div class="val"><b>${eur(f.valor)}</b><br>${pe ? 'pendiente' : `<span class="${cls(f.gan)}">${eurS(f.gan)} · ${pctS(f.rent)}</span><br><span class="${cls(f.hoy)}">hoy ${pctS(f.hoy, 2)}</span>`}</div></li>`; }).join('')}</ul>
+    ${pend > 0.5 ? `<div class="small mt">Hay ${eur(pend)} en órdenes pendientes: cuentan como aportado y no se mueven con el mercado hasta que se ejecuten.</div>` : ''}
+    <div class="small mt">Los fondos dan su precio (valor liquidativo) una vez al día; entre medias la app lo estima con el ETF que sigue el mismo índice.</div>
+  </div>`;
+}
+function afterMercados() { const b = document.getElementById('mkFold'); if (b) b.addEventListener('click', () => { UI.mkOpen = !UI.mkOpen; saveUI(); render(); }); }
 
 function alertaCompra() {
   if (!V.live) return clean(DATA.panel.alerta || '');
