@@ -1018,7 +1018,7 @@ function proyLive() {
   PROY_CACHE = { key, v }; return v;
 }
 function liveSymbols() {
-  const s = new Set(['EURUSD=X', 'GBPEUR=X', 'EUNL.DE']);
+  const s = new Set(['EURUSD=X', 'GBPEUR=X', ...BENCHES.flatMap(b => b.syms)]);
   DATA.pos.forEach(p => s.add(symbolFor(p.tk))); (DATA.seg || []).forEach(x => s.add(symbolFor(x['Ticker'])));
   (DATA.mk.indices || []).forEach(i => { const y = idxSym(i); if (y) s.add(y); }); (DATA.mk.etfs || []).forEach(e => { const y = etfSym(e['ETF']); if (y) s.add(y); }); MARKETS.forEach(m => s.add(m[0]));
   return [...s];
@@ -1216,12 +1216,26 @@ function perf(ex = [], valor = V.C.valor) {
   const tir = xirr([...fl, { t: Date.now(), v: valor }]);
   return { tir, years: (Date.now() - fl[0].t) / 31557600000, start: fl[0].t };
 }
-let BENCH = null, BENCH_LOADING = false;
+/* Índices de comparación: el mismo dinero, los mismos días, en un ETF de acumulación en euros (dividendos reinvertidos).
+   Si el primer ETF no tiene datos se prueba el siguiente. */
+const BENCHES = [
+  { id: 'msci', name: 'MSCI World', etf: 'iShares Core MSCI World (EUNL)', syms: ['EUNL.DE'], color: '--s2' },
+  { id: 'ibex', name: 'IBEX 35', etf: 'Xtrackers Spain 1C (IBEX 35 con dividendos)', syms: ['XESP.DE', 'CS1.PA'], color: '--s3' },
+  { id: 'sp', name: 'S&P 500', etf: 'iShares Core S&P 500 (SXR8)', syms: ['SXR8.DE'], color: '--s7' },
+];
+let BENCH = null, BENCHS = {}, BENCH_LOADING = false;
 async function loadBench() {
   if (BENCH || BENCH_LOADING || !CONN.worker || !CONN.key) return; BENCH_LOADING = true;
-  try { const h = await api('/api/history?s=EUNL.DE&range=5y'); if (h.pts && h.pts.length) { BENCH = h; if (UI.tab === 'resumen') softRender(); } } catch (e) { console.warn('índice', e); }
+  await Promise.all(BENCHES.map(async b => {
+    for (const sym of b.syms) {
+      try { const h = await api('/api/history?s=' + encodeURIComponent(sym) + '&range=5y'); if (h.pts && h.pts.length > 20 && (!h.cur || h.cur === 'EUR')) { BENCHS[b.id] = { ...h, sym, def: b }; break; } } catch (e) { console.warn('índice', sym, e); }
+    }
+  }));
+  BENCH = BENCHS.msci || null; if (Object.keys(BENCHS).length && UI.tab === 'resumen') softRender();
   BENCH_LOADING = false; loadHist();
 }
+const benchList = () => BENCHES.map(b => BENCHS[b.id]).filter(Boolean);
+const benchLast = B => (LIVE[B.sym] && LIVE[B.sym].p) || B.pts[B.pts.length - 1][1];
 /* ================= histórico diario de tu cartera =================
    Cierre de cada día de cada acción (servidor) × las acciones que tenías ese día → valor diario.
    Se guarda en el navegador y se vuelve a pedir una vez al día. */
@@ -1267,13 +1281,13 @@ function evoDaily() {
   const E = snaps.length > 20 ? snaps : null; EVOD = { at: LIVE_AT, src: DATA, E }; return E;
 }
 function priceAt(pts, t) { if (t <= pts[0][0]) return pts[0][1]; let lo = 0, hi = pts.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (pts[m][0] <= t + 43200000) lo = m; else hi = m - 1; } return pts[lo][1]; }
-function benchUnitsAt(t, ex = []) { const pts = BENCH.pts; let u = 0; for (const o of DATA.ops || []) { if (!isNum(o.eur) || ex.includes(o.tk)) continue; const to = +localDay(o.f); if (to > t) continue; const p = priceAt(pts, to); u += /venta/i.test(o.tipo || '') ? -o.eur / p : o.eur / p; } return u; }
-function benchmark(ex = []) {
-  if (!BENCH || !(DATA.ops || []).length) return null;
-  const pts = BENCH.pts, now = Date.now(), last = (LIVE['EUNL.DE'] && LIVE['EUNL.DE'].p) || pts[pts.length - 1][1];
-  const val = benchUnitsAt(now, ex) * last;
-  const series = evoMerged().map(e => { const t = +localDay(e.f); return benchUnitsAt(t, ex) * priceAt(pts, t); });
-  return { val, series };
+function benchUnitsAt(t, ex = [], B = BENCH) { const pts = B.pts; let u = 0; for (const o of DATA.ops || []) { if (!isNum(o.eur) || ex.includes(o.tk)) continue; const to = +localDay(o.f); if (to > t) continue; const p = priceAt(pts, to); u += /venta/i.test(o.tipo || '') ? -o.eur / p : o.eur / p; } return u; }
+function benchmark(ex = [], B = BENCH) {
+  if (!B || !(DATA.ops || []).length) return null;
+  const pts = B.pts, now = Date.now(), last = benchLast(B);
+  const val = benchUnitsAt(now, ex, B) * last;
+  const series = evoMerged().map(e => { const t = +localDay(e.f); return benchUnitsAt(t, ex, B) * priceAt(pts, t); });
+  return { val, series, B, name: B.def.name, color: B.def.color };
 }
 
 /* ================= charts ================= */
@@ -1558,32 +1572,31 @@ function viewResumen() {
 }
 function perfCard() {
   const A = cartV(), pf = perf(A.ex, A.C.valor); if (!pf) return '';
-  const C = A.C, inv = C.coste, tu = (C.valor || 0) + (C.divCobrados || 0) - inv, bm = benchmark(A.ex);
+  const C = A.C, inv = C.coste, tu = (C.valor || 0) + (C.divCobrados || 0) - inv, bms = benchList().map(B => benchmark(A.ex, B)).filter(Boolean), bm = bms[0];
   const meses = Math.max(1, Math.round(pf.years * 12));
-  const bmG = bm ? bm.val - inv : null, diff = bm ? tu - bmG : null, lab = A.sin ? 'Tus acciones sin Airbus' : 'Tus acciones';
+  const lab = A.sin ? 'Tus acciones sin Airbus' : 'Tus acciones';
   return `<div class="grid g3 mt">
     <div class="card"><div class="chead"><div><h2>Tu rentabilidad</h2><div class="sub">${lab} desde ${fmtDate(Math.round(pf.start / 86400000) + 25569)} (${meses} meses)</div></div>${airSeg()}</div>
       <div class="kpi"><div class="l">TIR anualizada, con dividendos (la medida profesional)</div><div class="v ${cls(pf.tir)}">${pctS(pf.tir)}</div>
       <div class="f">${pf.years < 1 ? 'Con menos de un año, el dato anualizado exagera. ' : ''}Tiene en cuenta cuándo pusiste cada euro y los dividendos cobrados.</div></div>
-      <div class="facts mt" style="grid-template-columns:1fr 1fr">
-        <div><div class="l">Tu ganancia (con dividendos)</div><div class="v ${cls(tu)}">${eurS(tu)}</div></div>
-        <div><div class="l">En el MSCI World (dividendos reinvertidos)</div><div class="v ${cls(bmG)}">${bm ? eurS(bmG) : '—'}</div></div>
-      </div>
-      ${bm ? `<div class="callout mt ${diff >= 0 ? '' : 'warn'}">${diff >= 0 ? '🏆 Le ganas al índice por <b>' + eur(diff) + '</b>' : 'El índice te gana por <b>' + eur(-diff) + '</b>'}. Comparado con haber comprado el ETF iShares Core MSCI World (EUNL) los mismos días y con las mismas cantidades${A.sin ? ' (sin las compras de Airbus)' : ''}.</div>` : `<div class="small mt">${CONN.worker ? 'Cargando el histórico del MSCI World…' : 'Conecta el servidor (⚙️) para compararte con el MSCI World.'}</div>`}
+      <div class="kpi mt"><div class="l">Tu ganancia (con dividendos)</div><div class="v ${cls(tu)}">${eurS(tu)}</div><div class="f">${pctS(inv ? tu / inv : null)} sobre lo invertido</div></div>
+      ${bms.length ? `<div class="small mt">El mismo dinero, los mismos días, en cada índice (dividendos reinvertidos):</div>
+      <ul class="list mt">${bms.map(b => { const g = b.val - inv, d = tu - g; return `<li style="align-items:center"><i style="width:10px;height:10px;border-radius:3px;background:var(${b.color});flex:none"></i><div class="body"><div class="ttl">${esc(b.name)} · <span class="${cls(g)}">${eurS(g)}</span> <span class="sub">(${pctS(inv ? g / inv : null)})</span></div><div class="sub">ETF ${esc(b.B.def.etf)}</div></div><div class="val"><span class="${cls(d)}">${d >= 0 ? '🏆 le ganas' : 'te gana'}</span><br>por ${eur(Math.abs(d))}</div></li>`; }).join('')}</ul>
+      <div class="small mt">Comparado con haber comprado el ETF de cada índice los mismos días y con las mismas cantidades${A.sin ? ' (sin las compras de Airbus)' : ''}.</div>` : `<div class="small mt">${CONN.worker ? 'Cargando el histórico de los índices…' : 'Conecta el servidor (⚙️) para compararte con el MSCI World, el IBEX 35 y el S&P 500.'}</div>`}
     </div>
-    <div class="card span2"><div class="chead"><div><h2>Tú contra el índice</h2><div class="sub">Valor de ${A.sin ? 'tus acciones sin Airbus' : 'tus acciones'} <b>con los dividendos cobrados</b>, frente al mismo dinero invertido en el MSCI World · cierre de cada ${evoDaily() ? 'día' : 'mes'}</div></div>${airSeg()}</div>
-      <div class="legend" style="margin-bottom:8px"><span><i style="background:var(--s1)"></i>Tu cartera${A.sin ? ' sin Airbus' : ''} (con dividendos)</span>${bm ? '<span><i style="background:var(--s2)"></i>MSCI World (dividendos reinvertidos)</span>' : ''}<span><i style="background:var(--ink-3)"></i>Invertido</span></div>
+    <div class="card span2"><div class="chead"><div><h2>Tú contra los índices</h2><div class="sub">Valor de ${A.sin ? 'tus acciones sin Airbus' : 'tus acciones'} <b>con los dividendos cobrados</b>, frente al mismo dinero invertido en ${bms.length ? bms.map(b => b.name).join(', ').replace(/, ([^,]*)$/, ' y $1') : 'el MSCI World'} · cierre de cada ${evoDaily() ? 'día' : 'mes'}</div></div>${airSeg()}</div>
+      <div class="legend" style="margin-bottom:8px"><span><i style="background:var(--s1)"></i>Tu cartera${A.sin ? ' sin Airbus' : ''} (con dividendos)</span>${bms.map(b => `<span><i style="background:var(${b.color})"></i>${esc(b.name)} (div. reinvertidos)</span>`).join('')}<span><i style="background:var(--ink-3)"></i>Invertido</span></div>
       <div class="chart" id="benchChart"></div></div>
   </div>`;
 }
 function afterResumen() {
   const E = evoMerged(); if (!E.length) return;
-  const bm = benchmark(cartV().ex), bc = document.getElementById('benchChart');
+  const bc = document.getElementById('benchChart');
   if (bc) {
     const A = cartV(), ED = evoDaily(), sinOk = A.sin && E.every(e => isNum(e.valSin) && isNum(e.invSin));
     const toT = f => (f - 25569) * 86400000, GB = ED || E;
     const series = [{ name: (A.sin ? 'Tu cartera sin Airbus' : 'Tu cartera') + ' (con dividendos)', color: '--s1', values: ED ? ED.map(e => A.sin ? e.valSin + e.divSin : e.acc + e.div) : sinOk ? E.map(e => e.valSin + divAt(e.f, A.ex)) : E.map(e => (e.acc ?? e.valor) + (e.div || 0)) }];
-    if (bm) series.push({ name: 'MSCI World (dividendos reinvertidos)', color: '--s2', values: ED ? ED.map(e => benchUnitsAt(toT(e.f), A.ex) * (e.hoy ? ((LIVE['EUNL.DE'] && LIVE['EUNL.DE'].p) || priceAt(BENCH.pts, Date.now())) : priceAt(BENCH.pts, toT(e.f)))) : bm.series });
+    benchList().forEach(B => { const bm = benchmark(A.ex, B); if (bm) series.push({ name: B.def.name + ' (dividendos reinvertidos)', color: B.def.color, values: ED ? ED.map(e => benchUnitsAt(toT(e.f), A.ex, B) * (e.hoy ? benchLast(B) : priceAt(B.pts, toT(e.f)))) : bm.series }); });
     series.push({ name: 'Invertido', color: '--ink-3', values: ED ? ED.map(e => A.sin ? e.invSin : e.invAcc) : sinOk ? E.map(e => e.invSin) : E.map(e => e.invAcc ?? e.invertido), dash: true });
     lineChart(bc, { labels: GB.map(evoLabel), series, height: 230, tipTitle: i => fmtDate(GB[i].f) + (GB[i].hoy ? ' · en vivo' : '') });
   }
@@ -2192,7 +2205,7 @@ function renderAjustes() {
     <div class="card mt"><h2 style="margin:0;font-size:15px">1 · Google Drive</h2><div class="small">La app descarga sola tu Excel cada vez que lo guardas (revisa cada 2 minutos)</div>
       <div class="field"><label for="cDrive">URL de Google Apps Script (termina en /exec)</label><input id="cDrive" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(CONN.drive)}"></div>
       <div id="cDriveMsg"></div><button class="btn mt" id="cDriveTest">Probar</button></div>
-    <div class="card mt"><h2 style="margin:0;font-size:15px">2 · Servidor: precios en vivo</h2><div class="small">Precios cada minuto, mercados, comparación con el MSCI World y vigilancia 24/7</div>
+    <div class="card mt"><h2 style="margin:0;font-size:15px">2 · Servidor: precios en vivo</h2><div class="small">Precios cada minuto, mercados, comparación con el MSCI World, el IBEX 35 y el S&P 500, y vigilancia 24/7</div>
       <div class="field"><label for="cWorker">URL de tu Worker de Cloudflare</label><input id="cWorker" placeholder="https://micartera.TU-USUARIO.workers.dev" value="${esc(CONN.worker)}"></div>
       <div class="field"><label for="cMove">Avisarme si una de mis acciones se mueve en el día más de</label><select id="cMove">${[0.015, 0.02, 0.025, 0.03, 0.04, 0.05, 0.07].map(v => `<option value="${v}" ${v === mv ? 'selected' : ''}>${pct(v, 1)}</option>`).join('')}</select></div>
       <div class="field"><label for="cPort">Avisarme si mi cartera entera se mueve en el día más de</label><select id="cPort">${[0.0075, 0.01, 0.015, 0.02, 0.03].map(v => `<option value="${v}" ${v === pa ? 'selected' : ''}>${pct(v, 2)}</option>`).join('')}</select></div>
@@ -2208,7 +2221,7 @@ function renderAjustes() {
   const check = () => { if (CONN.drive && !/^https:\/\/script\.google\.com\/.+\/exec/.test(CONN.drive)) throw new Error('La URL de Google debe empezar por https://script.google.com/ y terminar en /exec'); if (CONN.worker && !/^https:\/\//.test(CONN.worker)) throw new Error('La URL del Worker debe empezar por https://'); if ((CONN.drive || CONN.worker) && !CONN.key) throw new Error('Falta la clave'); };
   $('cDriveTest').onclick = async () => { read(); try { check(); if (!CONN.drive) throw new Error('Pega primero la URL'); $('cDriveMsg').innerHTML = '<div class="small mt">Probando…</div>'; const m = await driveMeta(); msg('cDriveMsg', true, `Encontrado: ${m.name} · ${Math.round(m.size / 1024)} KB · guardado ${new Date(m.modified).toLocaleString('es-ES')}`); } catch (e) { msg('cDriveMsg', false, e.message === 'Failed to fetch' ? 'No responde. Revisa que la URL sea la de la implementación (/exec) y que el acceso sea «Cualquier usuario».' : e.message); } };
   $('cWorkerTest').onclick = async () => { read(); try { check(); if (!CONN.worker) throw new Error('Pega primero la URL'); $('cWorkerMsg').innerHTML = '<div class="small mt">Probando…</div>'; const h = await api('/api/health'); const q = await api('/api/quotes?s=' + encodeURIComponent('^IBEX,AENA.MC')); const ib = q['^IBEX']; msg('cWorkerMsg', true, `Servidor OK · IBEX 35 ${ib && ib.p ? nf0.format(ib.p) : '—'} · ${h.dispositivos} dispositivo(s) con alertas${h.estado ? ' · vigilando ' + (h.estado.posiciones + h.estado.vigiladas) + ' valores' : ''}`); } catch (e) { msg('cWorkerMsg', false, e.message === 'Failed to fetch' ? 'No responde. Revisa la URL del Worker.' : e.message); } };
-  $('cSave').onclick = async () => { read(); try { check(); await saveConn(); toast('Conexiones guardadas'); startDrive(); startLive(); BENCH = null; loadBench(); postState(true); syncLabel(); } catch (e) { toast(e.message); } };
+  $('cSave').onclick = async () => { read(); try { check(); await saveConn(); toast('Conexiones guardadas'); startDrive(); startLive(); BENCH = null; BENCHS = {}; loadBench(); postState(true); syncLabel(); } catch (e) { toast(e.message); } };
   $('cPush').onclick = async () => { read(); try { check(); if (!CONN.worker) throw new Error('Primero configura y guarda el servidor (paso 2)'); $('cPushMsg').innerHTML = '<div class="small mt">Activando…</div>'; await enablePush(); msg('cPushMsg', true, 'Alertas activadas en este dispositivo. Pulsa «Enviar una prueba».'); } catch (e) { msg('cPushMsg', false, e.message); } };
   $('cPushTest').onclick = async () => { read(); try { const r = await api('/api/push/test', { method: 'POST' }); msg('cPushMsg', r.enviados > 0, r.enviados > 0 ? `Enviada a ${r.enviados} dispositivo(s). Debería llegarte en unos segundos.` : 'No hay ningún dispositivo con las alertas activadas. Pulsa «Activar alertas».'); } catch (e) { msg('cPushMsg', false, e.message); } };
 }
