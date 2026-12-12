@@ -364,6 +364,7 @@ details.mcat[open] .arr { transform: rotate(90deg); }
       <button class="btn primary" id="loadBtn">Conectar Excel</button>
       <input type="file" id="file" accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.macroEnabled.12" class="hidden">
       <input type="file" id="gfile" accept=".xlsx,.xlsm" class="hidden">
+      <input type="file" id="cfile" accept=".xlsx,.xlsm" class="hidden">
     </div>
     <div class="content">
       <section id="emptyView" class="empty hidden">
@@ -662,6 +663,8 @@ async function reconnect() {
 async function init() {
   const qs = new URLSearchParams(location.search);
   const gs = await idb.get('gastos'); if (gs && gs.GASTOS) { GASTOS = gs.GASTOS; GMETA = gs.GMETA; }
+  const cs = await idb.get('casa'); if (cs && cs.CASA) { CASA = cs.CASA; CMETA = cs.CMETA; }
+  if (qs.get('csrc')) fetch(qs.get('csrc')).then(r => r.arrayBuffer()).then(b => loadCasa(b, { name: C_FILE, mod: Date.now(), src: 'dev' })).catch(e => { CERR = e.message; });
   if (qs.get('gsrc')) fetch(qs.get('gsrc')).then(r => r.arrayBuffer()).then(b => loadGastos(b, { name: G_FILE, mod: Date.now(), src: 'dev' })).catch(e => { GERR = e.message; });
   if (qs.get('src')) { const b = await (await fetch(qs.get('src'))).arrayBuffer(); await loadBuffer(b, { name: 'dev', mod: Date.now() }); syncLabel(); return; }
   const saved = await idb.get('data');
@@ -738,7 +741,7 @@ async function driveCheck(force) {
 }
 function startDrive() {
   clearInterval(DRIVE_T); if (!CONN.drive || !CONN.key) return;
-  const run = () => { driveCheck(false).catch(e => { DRIVE_ERR = e.message; syncLabel(); }); gastosCheck(false).catch(e => { GERR = e.message; if (UI.tab === 'gastos') softRender(); }); };
+  const run = () => { driveCheck(false).catch(e => { DRIVE_ERR = e.message; syncLabel(); }); gastosCheck(false).catch(e => { GERR = e.message; if (UI.tab === 'gastos') softRender(); }); casaCheck(false).catch(e => { CERR = e.message; if (UI.tab === 'hogar') softRender(); }); };
   run(); DRIVE_T = setInterval(() => { if (document.visibilityState === 'visible') run(); }, 120000);
 }
 
@@ -750,7 +753,7 @@ const MES_N = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', '
 function gMonthSheets() { const d = new Date(), out = []; for (let k = 0; k < 2; k++) { const x = new Date(d.getFullYear(), d.getMonth() - k, 1); out.push({ name: MES_N[x.getMonth()] + x.getFullYear(), label: MES_N[x.getMonth()].charAt(0) + MES_N[x.getMonth()].slice(1).toLowerCase() + ' ' + x.getFullYear(), y: x.getFullYear(), m: x.getMonth() }); } return out; }
 const G_SHEETS = () => [...G_BASE, ...gMonthSheets().map(m => m.name)];
 function parseGastos(wb) {
-  const aoa = name => { const k = wb.SheetNames.find(n => norm(n) === norm(name)); return k ? XLSX.utils.sheet_to_json(wb.Sheets[k], { header: 1, raw: true, defval: null, blankrows: true }) : null; };
+  const aoa = name => { const k = wb.SheetNames.find(n => norm(n) === norm(name)); return k ? XLSX.utils.sheet_to_json(fixRef(wb.Sheets[k]), { header: 1, raw: true, defval: null, blankrows: true }) : null; };
   const A = aoa('PANEL'), PT = aoa('PATRIMONIO'), RA = aoa('RESUMEN ANUAL'), CU = aoa('CUENTAS'), TP = aoa('TOPES');
   if (!A || !PT) throw new Error('No parece el Excel de gastos (faltan las hojas PANEL y PATRIMONIO)');
   const txt = v => typeof v === 'string' ? norm(v) : '';
@@ -861,6 +864,67 @@ async function loadGastos(buf, meta) {
   idb.set('gastos', { GASTOS, GMETA });
   if (DATA) softRender();
   if (!first && meta.src === 'drive') toast('Gastos actualizados con tu último Excel');
+}
+
+/* ================= Excel de casa (Stock Casa.xlsx): alquiler, consumos, compra y cuenta conjunta ================= */
+const C_FILE = 'Stock Casa.xlsx', C_SHEETS = ['Operaciones Compra', 'Base de Datos Compra', 'Operaciones Alquiler', 'Operaciones Consumos', 'Cuenta Conjunta'];
+let CASA = null, CMETA = null, CERR = '', CLOADING = false;
+function cUrl(meta) { const u = new URL(CONN.drive.trim()); u.searchParams.set('key', CONN.key); u.searchParams.set('f', 'casa'); if (meta) u.searchParams.set('meta', '1'); u.searchParams.set('_', Date.now()); return u.toString(); }
+async function casaCheck(force) {
+  if (!CONN.drive || !CONN.key) return;
+  const m = await (await fetch(cUrl(true))).json();
+  if (m.error) throw new Error(/desconocido/i.test(m.error) ? 'Actualiza el script de Google (google-drive.gs) para que también lea «' + C_FILE + '»' : /No encuentro/.test(m.error) ? 'Sube ' + C_FILE + ' a tu carpeta «Mi Cartera» de Google Drive' : m.error);
+  if (m.name !== C_FILE) throw new Error('Actualiza el script de Google (google-drive.gs) para que también lea «' + C_FILE + '»');
+  if (!force && CASA && CMETA && CMETA.src === 'drive' && CMETA.mod === m.modified) { if (CERR) { CERR = ''; softRender(); } return; }
+  CLOADING = true;
+  try {
+    const d = await (await fetch(cUrl(false))).json(); if (d.error) throw new Error(d.error);
+    const bin = atob(d.b64), u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    await loadCasa(u8.buffer, { name: d.name, mod: d.modified, size: d.size, src: 'drive' });
+  } finally { CLOADING = false; }
+}
+async function loadCasa(buf, meta) {
+  if (typeof XLSX === 'undefined') throw new Error('No se pudo cargar el lector de Excel');
+  await new Promise(r => setTimeout(r, 20));
+  const wb = XLSX.read(buf, { type: 'array', sheets: C_SHEETS, cellFormula: false, cellHTML: false, cellStyles: false, cellDates: false });
+  const first = !CASA;
+  CASA = parseCasa(wb); CMETA = meta; CERR = '';
+  idb.set('casa', { CASA, CMETA });
+  if (DATA) softRender();
+  if (!first && meta.src === 'drive') toast('Hogar actualizado con tu último Excel');
+}
+// Si el Excel se editó fuera de Excel, la «dimensión» guardada de la hoja puede no incluir las últimas filas: se recalcula con las celdas reales
+function fixRef(ws) {
+  let R = 0, Cc = 0; for (const k in ws) { if (k[0] === '!') continue; const a = XLSX.utils.decode_cell(k); if (a.r > R) R = a.r; if (a.c > Cc) Cc = a.c; }
+  ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: R, c: Cc } }); return ws;
+}
+function parseCasa(wb) {
+  const aoa = name => { const k = wb.SheetNames.find(n => norm(n) === norm(name)); return k ? XLSX.utils.sheet_to_json(fixRef(wb.Sheets[k]), { header: 1, raw: true, defval: null, blankrows: true }) : null; };
+  const OC = aoa('Operaciones Compra'), BD = aoa('Base de Datos Compra'), OA = aoa('Operaciones Alquiler'), OK = aoa('Operaciones Consumos'), CC = aoa('Cuenta Conjunta');
+  if (!OC || !BD) throw new Error('No parece el Excel de casa (faltan las hojas Operaciones Compra y Base de Datos Compra)');
+  const txt = v => typeof v === 'string' ? norm(v) : '';
+  const head = (rows, a, b) => { if (!rows) return null; for (let r = 0; r < Math.min(rows.length, 20); r++) { const row = rows[r] || []; for (let c = 0; c < row.length; c++) if (txt(row[c]) === norm(a) && (!b || txt(row[c + 1]) === norm(b))) return { r, cols: Object.fromEntries(row.map((h, j) => [txt(h), j]).filter(([h]) => h)) }; } return null; };
+  const C = { prods: {}, compras: [], alq: [], cons: [], otros: [], aporta: 900, inicio: null };
+  const hb = head(BD, 'Producto', 'Duración (Semanas)');
+  if (hb) { const k = hb.cols; for (let r = hb.r + 1; r < BD.length; r++) { const row = BD[r] || [], p = row[k['producto']]; if (!p) continue;
+    C.prods[norm(p)] = { n: String(p), dur: isNum(row[k['duracion (semanas)']]) ? row[k['duracion (semanas)']] : null, uds: row[k['comments (compra habitual)']] || '', cat: row[k['categoria']] || '', quien: row[k['pa quien']] || '' }; } }
+  const ho = head(OC, 'Supermercado', 'Producto');
+  if (ho) { const k = ho.cols; for (let r = ho.r + 1; r < OC.length; r++) { const row = OC[r] || [], p = row[k['producto']], f = row[k['fecha']], pr = row[k['precio unitario']]; if (!p || !isNum(f) || !isNum(pr)) continue;
+    const q = isNum(row[k['cantidad']]) ? row[k['cantidad']] : 1, bd = C.prods[norm(p)];
+    C.compras.push({ sup: row[k['supermercado']] || '—', p: String(p), q, cat: row[k['categoria']] || (bd && bd.cat) || 'Sin categoría', com: row[k['comments']] || '', pr, t: pr * q, f }); } }
+  const ha = head(OA, 'Piso', 'Ciudad');
+  if (ha) { const k = ha.cols; for (let r = ha.r + 1; r < OA.length; r++) { const row = OA[r] || [], c = row[k['coste']], m = row[k['inicio mes de pago']]; if (!row[k['piso']] || !isNum(c) || !isNum(m)) continue; C.alq.push({ m, c }); } }
+  const hk = head(OK, 'Empresa', 'Consumo');
+  if (hk) { const k = hk.cols; for (let r = hk.r + 1; r < OK.length; r++) { const row = OK[r] || [], c = row[k['coste']], m = row[k['inicio mes de pago']]; if (!row[k['consumo']] || !isNum(c) || !isNum(m)) continue;
+    C.cons.push({ emp: row[k['empresa']] || '', tipo: row[k['consumo']], c, fp: row[k['fecha pago factura']], ini: row[k['incio factura']], fin: row[k['fin factura']], meses: row[k['# meses']], m }); } }
+  if (CC) {
+    for (let r = 0; r < 12 && r < CC.length; r++) { const row = CC[r] || []; const lab = txt(row[1]);
+      if (/^aportacion mensual/.test(lab) && isNum(row[2])) C.aporta = row[2]; if (/^mes de partida/.test(lab) && isNum(row[2])) C.inicio = row[2]; }
+    const hc = head(CC, 'Fecha', 'Concepto');
+    if (hc) { const k = hc.cols; for (let r = hc.r + 1; r < CC.length; r++) { const row = CC[r] || [], f = row[k['fecha']], v = row[k['importe']]; if (!isNum(f) || !isNum(v)) continue; C.otros.push({ f, con: row[k['concepto']] || '', cat: row[k['categoria']] || '', v }); } }
+  }
+  C.parsedAt = Date.now(); return C;
 }
 
 // Fase 2 · Precios en vivo (servidor → Yahoo Finance)
@@ -1511,9 +1575,10 @@ const ICONS = {
   dividendos: '<path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
   plan: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
   gastos: '<path d="M21 12a9 9 0 1 1-9-9v9z"/><path d="M15 2.5A9 9 0 0 1 21.5 9H15z"/>',
+  hogar: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/>',
 };
-const SHORT = { resumen: 'Inicio', gastos: 'Gastos', cartera: 'Cartera', mercados: 'Mercados', comprar: 'Comprar', buscador: 'Buscar', dividendos: 'Dividen.', plan: 'Plan' };
-const TABS = [['resumen', 'Resumen'], ['gastos', 'Patrimonio y gastos'], ['cartera', 'Mi cartera'], ['mercados', 'Mercados'], ['comprar', 'Qué comprar'], ['buscador', 'Buscador'], ['dividendos', 'Dividendos'], ['plan', 'Plan']];
+const SHORT = { resumen: 'Inicio', gastos: 'Gastos', hogar: 'Hogar', cartera: 'Cartera', mercados: 'Mercados', comprar: 'Comprar', buscador: 'Buscar', dividendos: 'Dividen.', plan: 'Plan' };
+const TABS = [['resumen', 'Resumen'], ['gastos', 'Patrimonio y gastos'], ['hogar', 'Hogar'], ['cartera', 'Mi cartera'], ['mercados', 'Mercados'], ['comprar', 'Qué comprar'], ['buscador', 'Buscador'], ['dividendos', 'Dividendos'], ['plan', 'Plan']];
 
 // «Hoy en 10 segundos»: 4 cifras y un semáforo de lo que toca hacer
 function todayCard(PM, MKL) {
@@ -2491,7 +2556,126 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.open) { if (e.data.tk && DATA) openFicha(e.data.tk); else if (e.data.open === 'avisos') openAvisos(); } });
 
 /* ================= render & wiring ================= */
-const VIEWS = { resumen: [viewResumen, afterResumen], gastos: [viewGastos, afterGastos], cartera: [viewCartera, afterCartera], mercados: [viewMercados, afterMercados], comprar: [viewComprar, afterComprar], buscador: [viewBuscador, afterBuscador], dividendos: [viewDividendos, afterDividendos], plan: [viewPlan, afterPlan] };
+/* ================= Hogar: seguimiento de la casa compartida (Stock Casa.xlsx) ================= */
+const HCAT_COL = { 'Principales': '--s1', 'Snacks': '--s2', 'Fruta / Verduras': '--s6', 'Carne': '--s8', 'Pescado': '--s3', 'Bebidas': '--s7', 'Side': '--s4', 'Yogures': '--s5', 'Higiene': '--est', 'Cosmética': '--s5', 'Desayunos y Café': '--s4', 'Otros': '--muted' };
+const mKey = s => { const d = sd(s); return d.getUTCFullYear() * 12 + d.getUTCMonth(); };
+const mLab = k => MES[k % 12] + ' ' + String(Math.floor(k / 12)).slice(2);
+const mLong = k => ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][k % 12] + ' ' + Math.floor(k / 12);
+const todaySerial = () => { const n = new Date(); return Math.floor(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()) / 86400000) + 25569; };
+function casaDerive(C) {
+  const now = new Date(), cur = now.getFullYear() * 12 + now.getMonth(), meses = {};
+  const M = k => meses[k] || (meses[k] = { k, alq: 0, cons: 0, compra: 0, otros: 0, cats: {}, consT: {} });
+  C.alq.forEach(a => { const k = mKey(a.m); if (k <= cur) M(k).alq += a.c; });
+  C.cons.forEach(c => { const m = M(mKey(c.m)); m.cons += c.c; m.consT[c.tipo] = (m.consT[c.tipo] || 0) + c.c; });
+  C.compras.forEach(x => { const m = M(mKey(x.f)); m.compra += x.t; m.cats[x.cat] = (m.cats[x.cat] || 0) + x.t; });
+  C.otros.forEach(o => { M(mKey(o.f)).otros += o.v; });
+  const keys = Object.keys(meses).map(Number).filter(k => k <= cur).sort((a, b) => a - b);
+  keys.forEach(k => { const m = meses[k]; m.total = m.alq + m.cons + m.compra + m.otros; });
+  // meses completos con compra apuntada (para medias): los 6 anteriores al actual
+  const prev = keys.filter(k => k < cur && meses[k].compra > 0).slice(-6);
+  const avg = f => prev.length ? prev.reduce((a, k) => a + f(meses[k]), 0) / prev.length : null;
+  const catAvg = {}; prev.forEach(k => Object.entries(meses[k].cats).forEach(([c, v]) => catAvg[c] = (catAvg[c] || 0) + v / prev.length));
+  // tickets: compras del mismo súper el mismo día
+  const T = {}; C.compras.forEach(x => { const id = x.sup + '|' + x.f; (T[id] || (T[id] = { sup: x.sup, f: x.f, t: 0, n: 0, l: [] })); T[id].t += x.t; T[id].n++; T[id].l.push(x); });
+  const tickets = Object.values(T).sort((a, b) => b.f - a.f);
+  // productos: última compra, precio y cuándo toca volver a comprarlo
+  const hoy = todaySerial(), P = {};
+  C.compras.filter(x => x.pr > 0).forEach(x => { const k = norm(x.p); const p = P[k] || (P[k] = { n: x.p, cat: x.cat, compras: [], t: 0 }); p.compras.push(x); p.t += x.t; });
+  Object.values(P).forEach(p => { p.compras.sort((a, b) => a.f - b.f); const l = p.compras[p.compras.length - 1], bd = C.prods[norm(p.n)] || {}; p.last = l; p.dur = bd.dur; p.quien = bd.quien;
+    const prevBuy = p.compras.length > 1 ? p.compras[p.compras.length - 2] : null; p.prevPr = prevBuy ? prevBuy.pr : null;
+    const lote = /kg|^\d/.test(String(l.com)) ? 1 : (l.q || 1);
+    p.next = isNum(p.dur) && p.dur > 0 ? l.f + Math.round(p.dur * 7 * lote) : null; p.dias = isNum(p.next) ? p.next - hoy : null; });
+  const prods = Object.values(P);
+  const sups = {}; C.compras.filter(x => mKey(x.f) > cur - 12).forEach(x => sups[x.sup] = (sups[x.sup] || 0) + x.t);
+  return { cur, meses, keys, prev, avg, catAvg, tickets, prods, sups, hoy };
+}
+function viewHogar() {
+  const C = CASA;
+  if (!C) return `<div class="card" style="max-width:720px"><div class="chead"><div><h2>Hogar</h2><div class="sub">Lee tu Excel <b>${C_FILE}</b>: alquiler, consumos, la compra y la cuenta conjunta</div></div></div>
+    ${CLOADING ? '<div class="callout">Descargando tu Excel de casa de Google Drive…</div>' : ''}
+    ${CERR ? `<div class="callout warn row"><span>⚠️</span><div>${esc(CERR)}</div></div>` : ''}
+    <ol style="margin:14px 0 0;padding-left:20px;line-height:1.7;font-size:13.5px">
+      <li>Sube <b>${C_FILE}</b> a tu carpeta <b>Mi Cartera</b> de Google Drive.</li>
+      <li>En Apps Script, pega la versión nueva de <b>google-drive.gs</b> (la que también lee ${C_FILE}) y haz <b>Implementar › Gestionar implementaciones › ✏️ › Versión: nueva versión › Implementar</b>. La URL no cambia.</li>
+      <li>Vuelve aquí: la app lo descarga sola y lo revisa cada 2 minutos.</li></ol>
+    <div style="display:flex;gap:8px;flex-wrap:wrap" class="mt">${CONN.drive ? '<button class="btn primary" id="cRetry">Buscar ahora en Google Drive</button>' : ''}<button class="btn" id="cPick">Elegir el Excel a mano</button></div></div>`;
+  const D = casaDerive(C), cur = D.cur, mSel = isNum(UI.hMes) && D.meses[UI.hMes] ? UI.hMes : cur, Mm = D.meses[mSel] || { alq: 0, cons: 0, compra: 0, otros: 0, total: 0, cats: {} };
+  const fechaX = CMETA && CMETA.mod ? new Date(CMETA.mod).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  const avgCompra = D.avg(m => m.compra), avgTot = D.avg(m => m.total), dia = new Date().getDate(), dm = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
+  const ritmo = mSel === cur && dia < dm ? Mm.compra / dia * dm : null;
+  const aport = 2 * (C.aporta || 0), saldo = aport - (Mm.total || 0);
+  const selMeses = D.keys.filter(k => D.meses[k].total > 0).slice(-6).reverse();
+  // compra por categoría del mes elegido frente a la media
+  const cats = [...new Set([...Object.keys(Mm.cats), ...Object.keys(D.catAvg)])].map(c => ({ c, v: Mm.cats[c] || 0, a: D.catAvg[c] || 0 })).filter(x => x.v > 0.005 || x.a > 0.5).sort((a, b) => b.v - a.v || b.a - a.a);
+  const scale = Math.max(1, ...cats.map(x => Math.max(x.v, x.a)));
+  const toca = D.prods.filter(p => isNum(p.dias) && p.dias <= 7 && p.dias >= -21 && p.compras.length >= 2).sort((a, b) => a.dias - b.dias).slice(0, 16);
+  const top = D.prods.map(p => { const r = p.compras.filter(x => x.f > D.hoy - 90); return { ...p, t90: r.reduce((a, x) => a + x.t, 0), n90: r.length }; }).filter(p => p.t90 > 0).sort((a, b) => b.t90 - a.t90).slice(0, 10);
+  const subidas = D.prods.filter(p => isNum(p.prevPr) && p.prevPr > 0 && p.last.f > D.hoy - 45 && !/kg/.test(String(p.last.com)) && Math.abs(p.last.pr / p.prevPr - 1) >= 0.05).sort((a, b) => (b.last.pr / b.prevPr) - (a.last.pr / a.prevPr)).slice(0, 8);
+  const tipos = [...new Set(C.cons.map(c => c.tipo))];
+  const consLast = tipos.map(t => { const l = C.cons.filter(c => c.tipo === t).sort((a, b) => (b.fp || 0) - (a.fp || 0)); const yr = l.filter(c => isNum(c.fp) && c.fp > D.hoy - 365); const meses12 = yr.reduce((a, c) => a + (isNum(c.meses) && c.meses > 0 ? c.meses : 1), 0);
+    return { t, last: l[0], yr: yr.reduce((a, c) => a + c.c, 0), mes: meses12 ? yr.reduce((a, c) => a + c.c, 0) / Math.max(meses12, 1) : null }; }).filter(x => x.last);
+  const supItems = foldOthers(Object.entries(D.sups).map(([l, v]) => ({ l, v })), 5);
+  return `
+  <div class="small" style="margin:-4px 0 12px">${esc(C_FILE)}${fechaX ? ' · guardado ' + fechaX : ''}${CERR ? ` · <span style="color:var(--warn)">${esc(CERR)}</span>` : ''}</div>
+  <div class="card hero"><div class="chead" style="margin-bottom:6px"><div><div class="kpi"><div class="l">Gasto de la casa · ${esc(mLong(mSel))}</div></div><div class="v">${eur(Mm.total)}</div>
+      <div class="small" style="margin-top:4px">Tu mitad: <b>${eur(Mm.total / 2)}</b>${isNum(avgTot) ? ` · media de los últimos ${D.prev.length} meses ${eur(avgTot)}` : ''}</div></div>
+      ${selMeses.length > 1 ? `<div class="seg" id="hMesSel">${selMeses.map(k => `<button data-v="${k}" aria-pressed="${k === mSel}">${esc(MES[k % 12])}</button>`).join('')}</div>` : ''}</div>
+    <div class="stack">${[['Alquiler', Mm.alq, '--s1'], ['Consumos', Mm.cons, '--s4'], ['Compra', Mm.compra, '--s6'], ['Otros', Mm.otros, '--s7']].filter(x => x[1] > 0).map(x => `<span style="flex:${x[1]};background:var(${x[2]})" title="${x[0]}: ${eur(x[1])}"></span>`).join('')}</div>
+    <div class="legend">${[['Alquiler', Mm.alq, '--s1'], ['Consumos', Mm.cons, '--s4'], ['Compra', Mm.compra, '--s6'], ['Otros con la conjunta', Mm.otros, '--s7']].map(x => `<span><i style="background:var(${x[2]})"></i>${x[0]}<b>${eur(x[1], 2)}</b></span>`).join('')}</div></div>
+  <div class="grid g4 mt">
+    ${kpi('Compra del mes', eur(Mm.compra, 2), isNum(avgCompra) ? 'media ' + eur(avgCompra) + '/mes' + (isNum(ritmo) ? ' · a este ritmo ' + eur(ritmo) : '') : '')}
+    ${kpi('Consumos del mes', eur(Mm.cons, 2), 'luz, gas, agua e internet que se pagan este mes')}
+    ${kpi('Aportáis a la conjunta', eur(aport), eur(C.aporta) + ' cada uno')}
+    ${kpi('Sobra este mes', `<span class="${cls(saldo)}">${eurS(saldo)}</span>`, 'aportaciones menos gasto de la casa')}
+  </div>
+  <div class="card mt"><div class="chead"><div><h2>Cada mes</h2><div class="sub">Alquiler, consumos, compra y otros pagos con la conjunta · raya = lo que aportáis entre los dos</div></div>
+    <div class="legend"><span><i style="background:var(--s1)"></i>Alquiler</span><span><i style="background:var(--s4)"></i>Consumos</span><span><i style="background:var(--s6)"></i>Compra</span><span><i style="background:var(--s7)"></i>Otros</span></div></div>
+    <div class="chart" id="hMes"></div></div>
+  <div class="grid g2 mt">
+    <div class="card"><div class="chead"><div><h2>La compra por categoría · ${esc(mLong(mSel))}</h2><div class="sub">Barra = este mes · raya = tu media mensual · toca para ver los productos</div></div></div>
+      ${cats.length ? cats.map(x => { const its = C.compras.filter(c => mKey(c.f) === mSel && c.cat === x.c), g = {}; its.forEach(c => { g[c.p] = g[c.p] || { t: 0, n: 0 }; g[c.p].t += c.t; g[c.p].n += c.q; });
+        return `<details class="mcat"><summary><div class="brow"><div class="lab"><span class="arr">▸</span> ${esc(x.c)}<small>${its.length} producto${its.length === 1 ? '' : 's'}${x.a ? ' · media ' + eur(x.a) : ''}</small></div>
+        <div class="prog"><span style="width:${x.v / scale * 100}%;background:var(${HCAT_COL[x.c] || '--s1'})"></span>${x.a > 0 ? `<span class="tick" style="left:${x.a / scale * 100}%"></span>` : ''}</div>
+        <div class="v"><b>${eur(x.v, 2)}</b>${x.a ? `<br><span class="${x.v > x.a ? 'down' : 'up'}" style="font-size:12px">${x.v > x.a ? '+' + eur(x.v - x.a) + ' sobre la media' : 'quedan ' + eur(x.a - x.v)}</span>` : ''}</div></div></summary>
+        <div class="mdet small">${Object.entries(g).sort((a, b) => b[1].t - a[1].t).map(([p, o]) => `${esc(p)}${o.n > 1 ? ' ×' + o.n : ''} <b>${eur(o.t, 2)}</b>`).join(' · ') || 'Nada este mes.'}</div></details>`; }).join('') : '<div class="small">Aún no hay compra apuntada este mes.</div>'}
+    </div>
+    <div class="card"><div class="chead"><div><h2>Te toca comprar</h2><div class="sub">Lo que se os acaba esta semana o se os acabó hace poco, según la columna Duración de Base de Datos Compra y la última compra</div></div></div>
+      ${toca.length ? `<ul class="list">${toca.map(p => `<li style="align-items:center"><div class="body"><div class="ttl" style="font-weight:500">${esc(p.n)}</div><div class="txt">${esc(p.cat)} · última vez ${fmtDate(p.last.f)} en ${esc(p.last.sup)} · ${eur(p.last.pr, 2)}</div></div><div class="val"><b class="${p.dias < 0 ? 'down' : ''}">${p.dias < 0 ? 'hace ' + (-p.dias) + ' d' : p.dias === 0 ? 'hoy' : 'en ' + p.dias + ' d'}</b></div></li>`).join('')}</ul>` : '<div class="small">Nada pendiente esta semana. Si falta algo, revisa la columna Duración de los productos en el Excel.</div>'}
+    </div>
+  </div>
+  <div class="grid g2 mt">
+    <div class="card"><div class="chead"><div><h2>Últimos tickets</h2><div class="sub">Toca uno para ver cada línea</div></div></div>
+      ${D.tickets.slice(0, 10).map(t => { const cs = {}; t.l.forEach(x => cs[x.cat] = (cs[x.cat] || 0) + x.t);
+        return `<details class="mcat"><summary><div class="brow"><div class="lab"><span class="arr">▸</span> ${esc(t.sup)} · ${fmtDate(t.f)}<small>${t.n} producto${t.n === 1 ? '' : 's'} · ${Object.entries(cs).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([c]) => esc(c)).join(', ')}</small></div><div class="v"><b>${eur(t.t, 2)}</b></div></div></summary>
+        <ul class="list mdet">${t.l.map(x => `<li style="align-items:center"><div class="body"><div class="ttl" style="font-weight:500">${esc(x.p)}${x.q > 1 ? ' ×' + x.q : ''}</div><div class="txt">${esc(x.cat)}${x.com && x.com !== 'Lote' ? ' · ' + esc(x.com) : ''}</div></div><div class="val"><b>${eur(x.t, 2)}</b></div></li>`).join('')}</ul></details>`; }).join('')}
+    </div>
+    <div>
+      <div class="card"><div class="chead"><div><h2>Dónde compráis</h2><div class="sub">Últimos 12 meses</div></div></div><div id="hSup">${donut(supItems, { label: 'Compra' })}</div></div>
+      <div class="card mt"><div class="chead"><div><h2>Consumos</h2><div class="sub">Última factura de cada uno y coste medio al mes (últimos 12 meses)</div></div></div>
+        <ul class="list">${consLast.map(x => `<li style="align-items:center"><div class="body"><div class="ttl" style="font-weight:500">${esc(x.t)} · ${esc(x.last.emp)}</div><div class="txt">${eur(x.last.c, 2)} · pagada ${isNum(x.last.fp) ? fmtDate(x.last.fp) : '—'}${isNum(x.last.ini) && isNum(x.last.fin) ? ' · del ' + fmtDate(x.last.ini) + ' al ' + fmtDate(x.last.fin) : ''}</div></div><div class="val"><b>${isNum(x.mes) ? eur(x.mes) + '/mes' : '—'}</b><br>${eur(x.yr)} en 12 m</div></li>`).join('')}</ul></div>
+    </div>
+  </div>
+  <div class="grid g2 mt">
+    <div class="card"><div class="chead"><div><h2>En qué más gastáis</h2><div class="sub">Productos de los últimos 90 días</div></div></div>
+      <ul class="list">${top.map(p => `<li style="align-items:center"><div class="body"><div class="ttl" style="font-weight:500">${esc(p.n)}</div><div class="txt">${p.n90} ${p.n90 === 1 ? 'compra' : 'compras'} · último precio ${eur(p.last.pr, 2)}</div></div><div class="val"><b>${eur(p.t90, 2)}</b></div></li>`).join('')}</ul></div>
+    <div class="card"><div class="chead"><div><h2>Cambios de precio</h2><div class="sub">Productos comprados en las últimas 6 semanas cuyo precio cambió un 5 % o más frente a la compra anterior</div></div></div>
+      ${subidas.length ? `<ul class="list">${subidas.map(p => { const ch = p.last.pr / p.prevPr - 1; return `<li style="align-items:center"><div class="body"><div class="ttl" style="font-weight:500">${esc(p.n)}</div><div class="txt">${eur(p.prevPr, 2)} → ${eur(p.last.pr, 2)} · ${esc(p.last.sup)}, ${fmtDate(p.last.f)}</div></div><div class="val"><b class="${ch > 0 ? 'down' : 'up'}">${pctS(ch, 0)}</b></div></li>`; }).join('')}</ul>` : '<div class="small">Sin cambios de precio relevantes.</div>'}
+    </div>
+  </div>`;
+}
+function afterHogar() {
+  const $ = id => document.getElementById(id);
+  if ($('cPick')) $('cPick').onclick = () => $('cfile').click();
+  if ($('cRetry')) $('cRetry').onclick = () => { CLOADING = true; CERR = ''; render(); casaCheck(true).catch(e => { CERR = e.message; }).finally(() => { CLOADING = false; render(); }); };
+  if (!CASA) return;
+  document.querySelectorAll('#hMesSel button').forEach(b => b.addEventListener('click', () => { UI.hMes = +b.dataset.v; saveUI(); render(); }));
+  const D = casaDerive(CASA), ks = D.keys.filter(k => D.meses[k].total > 0).slice(-13);
+  barChart($('hMes'), { labels: ks.map(mLab), stacked: true, height: 240, highlight: ks.indexOf(isNum(UI.hMes) && D.meses[UI.hMes] ? UI.hMes : D.cur),
+    series: [{ name: 'Alquiler', color: '--s1', values: ks.map(k => D.meses[k].alq) }, { name: 'Consumos', color: '--s4', values: ks.map(k => D.meses[k].cons) }, { name: 'Compra', color: '--s6', values: ks.map(k => D.meses[k].compra) }, { name: 'Otros', color: '--s7', values: ks.map(k => D.meses[k].otros) }],
+    refs: CASA.aporta ? [{ v: 2 * CASA.aporta, color: '--ink-3', label: 'Aportáis' }] : [] });
+  wireDonut($('hSup'), foldOthers(Object.entries(D.sups).map(([l, v]) => ({ l, v })), 5));
+}
+const VIEWS = { resumen: [viewResumen, afterResumen], gastos: [viewGastos, afterGastos], hogar: [viewHogar, afterHogar], cartera: [viewCartera, afterCartera], mercados: [viewMercados, afterMercados], comprar: [viewComprar, afterComprar], buscador: [viewBuscador, afterBuscador], dividendos: [viewDividendos, afterDividendos], plan: [viewPlan, afterPlan] };
 function renderNav() {
   document.getElementById('nav').innerHTML = TABS.map(([k, l]) => `<button class="navbtn" data-tab="${k}" ${UI.tab === k ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[k]}</svg><span class="nl">${l}</span><span class="ns">${SHORT[k]}</span></button>`).join('');
   document.getElementById('title').textContent = (TABS.find(t => t[0] === UI.tab) || TABS[0])[1];
@@ -2544,6 +2728,11 @@ document.getElementById('gfile').addEventListener('change', e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   toast('Leyendo el Excel de gastos…');
   f.arrayBuffer().then(b => loadGastos(b, { name: f.name, mod: f.lastModified, size: f.size, src: 'local' })).then(() => toast('Gastos cargados')).catch(err => { GERR = err.message; toast('No he podido leerlo: ' + err.message); render(); });
+});
+document.getElementById('cfile').addEventListener('change', e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  toast('Leyendo el Excel de casa…');
+  f.arrayBuffer().then(b => loadCasa(b, { name: f.name, mod: f.lastModified, size: f.size, src: 'local' })).then(() => toast('Hogar cargado')).catch(err => { CERR = err.message; toast('No he podido leerlo: ' + err.message); render(); });
 });
 const drop = document.getElementById('drop');
 ['dragenter', 'dragover'].forEach(t => document.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
