@@ -211,6 +211,7 @@ tr.click:hover td { background: var(--surface-2); }
 .filters input[type=search], .filters select { border: 1px solid var(--border); background: var(--surface); border-radius: 9px; padding: 7px 10px; font-size: 13.5px; }
 .filters input[type=search] { min-width: 220px; flex: 1; max-width: 320px; }
 .filters label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); cursor: pointer; background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 6px 10px; }
+.msel { border: 1px solid var(--border); background: var(--surface-2); border-radius: 9px; padding: 7px 10px; font-size: 13.5px; font-weight: 500; max-width: 100%; }
 .seg { display: inline-flex; background: var(--chip); border-radius: 9px; padding: 3px; gap: 2px; }
 .seg button { border: 0; background: transparent; padding: 5px 11px; font-size: 12.5px; border-radius: 7px; color: var(--ink-2); cursor: pointer; font-weight: 500; }
 .seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
@@ -762,10 +763,10 @@ let GASTOS = null, GMETA = null, GERR = '', GLOADING = false;
 const G_FILE = 'GASTOS_MIGUEL.xlsx', G_BASE = ['PANEL', 'PATRIMONIO', 'RESUMEN ANUAL', 'CUENTAS', 'TOPES'];
 const MES_N = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
 // hojas de los dos últimos meses (mes en curso y el anterior) para el desglose del mes
-function gMonthSheets() { const d = new Date(), out = []; for (let k = 0; k < 2; k++) { const x = new Date(d.getFullYear(), d.getMonth() - k, 1); out.push({ name: MES_N[x.getMonth()] + x.getFullYear(), label: MES_N[x.getMonth()].charAt(0) + MES_N[x.getMonth()].slice(1).toLowerCase() + ' ' + x.getFullYear(), y: x.getFullYear(), m: x.getMonth() }); } return out; }
+function gMonthSheets() { const d = new Date(), out = []; for (let k = 0; k < 12; k++) { const x = new Date(d.getFullYear(), d.getMonth() - k, 1); out.push({ name: MES_N[x.getMonth()] + x.getFullYear(), label: MES_N[x.getMonth()].charAt(0) + MES_N[x.getMonth()].slice(1).toLowerCase() + ' ' + x.getFullYear(), y: x.getFullYear(), m: x.getMonth() }); } return out; }
 const G_SHEETS = () => [...G_BASE, ...gMonthSheets().map(m => m.name)];
 // Versión del lector: si la app aprende a leer algo nuevo del Excel, se vuelve a descargar aunque el archivo no haya cambiado
-const G_VER = 2, C_VER = 2;
+const G_VER = 3, C_VER = 3;
 function parseGastos(wb) {
   const aoa = name => { const k = wb.SheetNames.find(n => norm(n) === norm(name)); return k ? XLSX.utils.sheet_to_json(fixRef(wb.Sheets[k]), { header: 1, raw: true, defval: null, blankrows: true }) : null; };
   const A = aoa('PANEL'), PT = aoa('PATRIMONIO'), RA = aoa('RESUMEN ANUAL'), CU = aoa('CUENTAS'), TP = aoa('TOPES');
@@ -1899,12 +1900,7 @@ function viewComprar() {
   const X = DATA.prox, PK = DATA.panel.kpis;
   const aptas = V.seg.filter(s => /Apta/i.test(s['Veredicto vivo'] || '')).sort((a, b) => (a['Distancia a entrada'] ?? 9) - (b['Distancia a entrada'] ?? 9));
   return `
-  <div class="grid g3">
-    ${kpi('A invertir cada mes', eur(X.aInvertir), esc(X.aInvTxt))}
-    ${kpi('Próxima compra de fondos', isNum(X.fFondos) ? fmtDate(X.fFondos) : '—', esc(X.fFondosTxt))}
-    ${kpi('Próxima compra de acciones', isNum(X.fAcc) ? fmtDate(X.fAcc) : '—', esc(X.fAccTxt))}
-  </div>
-  <div class="grid g6 mt">${PK.map(k => `<div class="card kpi sm"><div class="l">${esc(k.l)}</div><div class="v">${nf0.format(k.v ?? 0)}</div></div>`).join('')}</div>
+  <div class="grid g6">${PK.map(k => `<div class="card kpi sm"><div class="l">${esc(k.l)}</div><div class="v">${nf0.format(k.v ?? 0)}</div></div>`).join('')}</div>
   <div class="mt">
     <div class="card"><div class="chead"><div><h2>Aptas hoy</h2><div class="sub">Calidad OK y por debajo de su entrada</div></div></div>
       <div class="grid" style="gap:8px">${aptas.length ? aptas.map(s => `<div class="cand" data-fic="${esc(s['Ticker'])}">${logo(s['Ticker'], s['Empresa'])}<div class="b"><div style="font-weight:600">${esc(s['Empresa'])}</div><div class="small">${esc(s['Mercado'])} · ${esc(s['Sector'])}</div></div><div style="text-align:right"><div class="up" style="font-weight:600">${pctS(s['Distancia a entrada'])}</div><div class="small">rentab. ${pct(s['Rentab. viva'])}</div></div><div style="flex:1 0 100%;padding:2px 0 4px">${thermo(s)}</div></div>`).join('') : '<div class="small">Ninguna ahora mismo.</div>'}</div>
@@ -2296,7 +2292,7 @@ function gMesCard(G) {
     return `<div class="mdet"><div class="small" style="margin-bottom:4px">${Object.entries(subs).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${esc(k)} <b>${eur(v, 2)}</b>`).join(' · ')}</div>
       <ul class="list">${mv.map(x => `<li style="align-items:center"><div class="body"><div class="ttl" style="font-weight:500">${esc(x.desc)}</div><div class="txt">${isNum(x.dia) ? fmtDate(x.dia) : ''} · ${esc(x.cta)}${x.sub ? ' · ' + esc(x.sub) : ''}</div></div><div class="val"><b class="${x.imp < 0 ? 'up' : ''}">${x.imp < 0 ? '+' + eur(-x.imp, 2) : eur(x.imp, 2)}</b></div></li>`).join('')}</ul></div>`; };
   return `<div class="card mt"><div class="chead"><div><h2>En qué has gastado · ${esc(M.label.toLowerCase())}</h2><div class="sub">Por categoría frente al presupuesto del mes · toca una categoría para ver cada movimiento</div></div>
-      ${MS.length > 1 ? `<div class="seg" id="gMesSel">${MS.map(m => `<button data-v="${m.name}" aria-pressed="${m === M}">${esc(m.label.split(' ')[0])}</button>`).join('')}</div>` : ''}</div>
+      ${MS.length > 1 ? `<select class="msel" id="gMesSel" aria-label="Mes">${MS.map(m => `<option value="${m.name}" ${m === M ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select>` : ''}</div>
     <div class="grid g4" style="gap:12px">
       <div class="card kpi sm" style="box-shadow:none;background:var(--surface-2)"><div class="l">Gastado</div><div class="v">${eur(gasto)}</div><div class="f">${isNum(pres) ? 'presupuesto ' + eur(pres) : ''}</div></div>
       <div class="card kpi sm" style="box-shadow:none;background:var(--surface-2)"><div class="l">Te queda del presupuesto</div><div class="v ${isNum(pres) && gasto > pres ? 'down' : 'up'}">${isNum(pres) ? (gasto > pres ? '−' : '') + eur(Math.abs(pres - gasto)) : '—'}</div><div class="f">${isNum(pres) && pres ? pct(gasto / pres, 0) + ' usado' : ''}</div></div>
@@ -2315,7 +2311,7 @@ function afterGastos() {
   if ($('gRetry')) $('gRetry').onclick = () => { GLOADING = true; GERR = ''; render(); gastosCheck(true).catch(e => { GERR = e.message; }).finally(() => { GLOADING = false; render(); }); };
   if (!G) return;
   document.querySelectorAll('#gRng button').forEach(b => b.addEventListener('click', () => { UI.gRange = b.dataset.v; saveUI(); render(); }));
-  document.querySelectorAll('#gMesSel button').forEach(b => b.addEventListener('click', () => { UI.gMes = b.dataset.v; saveUI(); render(); }));
+  if (document.getElementById('gMesSel')) document.getElementById('gMesSel').addEventListener('change', e => { UI.gMes = e.target.value; saveUI(); render(); });
   const accPos = (() => { const last = G.pat[G.pat.length - 1], colOf = cuentaCol(G); return last ? G.cuentas.map((c, i) => ({ l: c.n, v: last.saldos[i], c: colOf[c.n], sub: c.tipo + (c.nota ? ' · ' + c.nota : '') })).filter(a => a.v > 0.5).sort((a, b) => b.v - a.v) : []; })();
   wireDonut($('gAcc'), accPos);
   if ($('gPat')) {
@@ -2595,7 +2591,7 @@ function casaDerive(C) {
   const keys = Object.keys(meses).map(Number).filter(k => k <= cur).sort((a, b) => a - b);
   keys.forEach(k => { const m = meses[k]; m.total = m.alq + m.cons + m.compra + m.otros; });
   // meses completos con compra apuntada (para medias): los 6 anteriores al actual
-  const prev = keys.filter(k => k < cur && meses[k].compra > 0).slice(-6);
+  const prev = keys.filter(k => k < cur && meses[k].compra > 0).slice(-12);
   const avg = f => prev.length ? prev.reduce((a, k) => a + f(meses[k]), 0) / prev.length : null;
   const catAvg = {}; prev.forEach(k => Object.entries(meses[k].cats).forEach(([c, v]) => catAvg[c] = (catAvg[c] || 0) + v / prev.length));
   // tickets: compras del mismo súper el mismo día
@@ -2627,12 +2623,12 @@ function viewHogar() {
   const avgCompra = D.avg(m => m.compra), avgTot = D.avg(m => m.total), dia = new Date().getDate(), dm = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
   const ritmo = mSel === cur && dia < dm ? Mm.compra / dia * dm : null;
   const aport = 2 * (C.aporta || 0), saldo = aport - (Mm.total || 0);
-  const selMeses = D.keys.filter(k => D.meses[k].total > 0).slice(-6).reverse();
+  const selMeses = D.keys.filter(k => D.meses[k].total > 0).slice(-12).reverse();
   // compra por categoría del mes elegido frente a la media
   const cats = [...new Set([...Object.keys(Mm.cats), ...Object.keys(D.catAvg)])].map(c => ({ c, v: Mm.cats[c] || 0, a: D.catAvg[c] || 0 })).filter(x => x.v > 0.005 || x.a > 0.5).sort((a, b) => b.v - a.v || b.a - a.a);
   const scale = Math.max(1, ...cats.map(x => Math.max(x.v, x.a)));
-  const top = D.prods.map(p => { const r = p.compras.filter(x => x.f > D.hoy - 90); return { ...p, t90: r.reduce((a, x) => a + x.t, 0), n90: r.length }; }).filter(p => p.t90 > 0).sort((a, b) => b.t90 - a.t90).slice(0, 10);
-  const subidas = D.prods.filter(p => isNum(p.prevPr) && p.prevPr > 0 && p.last.f > D.hoy - 45 && !/kg/.test(String(p.last.com)) && Math.abs(p.last.pr / p.prevPr - 1) >= 0.05).sort((a, b) => (b.last.pr / b.prevPr) - (a.last.pr / a.prevPr)).slice(0, 8);
+  const top = D.prods.map(p => { const r = p.compras.filter(x => x.f > D.hoy - 365); return { ...p, t90: r.reduce((a, x) => a + x.t, 0), n90: r.length }; }).filter(p => p.t90 > 0).sort((a, b) => b.t90 - a.t90).slice(0, 10);
+  const PC = preciosCasa(C, D), subidas = PC.cambios;
   const tipos = [...new Set(C.cons.map(c => c.tipo))];
   const consLast = tipos.map(t => { const l = C.cons.filter(c => c.tipo === t).sort((a, b) => (b.fp || 0) - (a.fp || 0)); const yr = l.filter(c => isNum(c.fp) && c.fp > D.hoy - 365); const meses12 = yr.reduce((a, c) => a + (isNum(c.meses) && c.meses > 0 ? c.meses : 1), 0);
     return { t, last: l[0], yr: yr.reduce((a, c) => a + c.c, 0), mes: meses12 ? yr.reduce((a, c) => a + c.c, 0) / Math.max(meses12, 1) : null }; }).filter(x => x.last);
@@ -2641,7 +2637,7 @@ function viewHogar() {
   <div class="small" style="margin:-4px 0 12px">${esc(C_FILE)}${fechaX ? ' · guardado ' + fechaX : ''}${CERR ? ` · ${CMETA && CMETA.src === 'local' ? 'elegido a mano; ' : ''}para que se actualice solo, falta publicar la versión nueva del script de Google` : ''}</div>
   <div class="card hero"><div class="chead" style="margin-bottom:6px"><div><div class="kpi"><div class="l">Gasto de la casa · ${esc(mLong(mSel))}</div></div><div class="v">${eur(Mm.total)}</div>
       <div class="small" style="margin-top:4px">Tu mitad: <b>${eur(Mm.total / 2)}</b>${isNum(avgTot) ? ` · media de los últimos ${D.prev.length} meses ${eur(avgTot)}` : ''}</div></div>
-      ${selMeses.length > 1 ? `<div class="seg" id="hMesSel">${selMeses.map(k => `<button data-v="${k}" aria-pressed="${k === mSel}">${esc(MES[k % 12])}</button>`).join('')}</div>` : ''}</div>
+      ${selMeses.length > 1 ? `<select class="msel" id="hMesSel" aria-label="Mes">${selMeses.map(k => `<option value="${k}" ${k === mSel ? 'selected' : ''}>${esc(mLong(k))}</option>`).join('')}</select>` : ''}</div>
     <div class="stack">${[['Alquiler', Mm.alq, '--s1'], ['Consumos', Mm.cons, '--s4'], ['Compra', Mm.compra, '--s6'], ['Otros', Mm.otros, '--s7']].filter(x => x[1] > 0).map(x => `<span style="flex:${x[1]};background:var(${x[2]})" title="${x[0]}: ${eur(x[1])}"></span>`).join('')}</div>
     <div class="legend">${[['Alquiler', Mm.alq, '--s1'], ['Consumos', Mm.cons, '--s4'], ['Compra', Mm.compra, '--s6'], ['Otros con la conjunta', Mm.otros, '--s7']].map(x => `<span><i style="background:var(${x[2]})"></i>${x[0]}<b>${eur(x[1], 2)}</b></span>`).join('')}</div></div>
   <div class="grid g4 mt">
@@ -2675,10 +2671,10 @@ function viewHogar() {
     </div>
   </div>
   <div class="grid g2 mt">
-    <div class="card"><div class="chead"><div><h2>En qué más gastáis</h2><div class="sub">Productos de los últimos 90 días</div></div></div>
-      <ul class="list">${top.map(p => `<li style="align-items:center"><div class="body"><div class="ttl" style="font-weight:500">${esc(p.n)}</div><div class="txt">${p.n90} ${p.n90 === 1 ? 'compra' : 'compras'} · último precio ${eur(p.last.pr, 2)}</div></div><div class="val"><b>${eur(p.t90, 2)}</b></div></li>`).join('')}</ul></div>
-    <div class="card"><div class="chead"><div><h2>Cambios de precio</h2><div class="sub">Productos comprados en las últimas 6 semanas cuyo precio cambió un 5 % o más frente a la compra anterior</div></div></div>
-      ${subidas.length ? `<ul class="list">${subidas.map(p => { const ch = p.last.pr / p.prevPr - 1; return `<li style="align-items:center"><div class="body"><div class="ttl" style="font-weight:500">${esc(p.n)}</div><div class="txt">${eur(p.prevPr, 2)} → ${eur(p.last.pr, 2)} · ${esc(p.last.sup)}, ${fmtDate(p.last.f)}</div></div><div class="val"><b class="${ch > 0 ? 'down' : 'up'}">${pctS(ch, 0)}</b></div></li>`; }).join('')}</ul>` : '<div class="small">Sin cambios de precio relevantes.</div>'}
+    <div class="card"><div class="chead"><div><h2>En qué más gastáis</h2><div class="sub">Productos de los últimos 12 meses</div></div></div>
+      <ul class="list">${top.map(p => `<li style="align-items:center"><div class="body"><div class="ttl" style="font-weight:500">${esc(p.n)}</div><div class="txt">${p.n90} ${p.n90 === 1 ? 'compra' : 'compras'} en 12 meses · último precio ${eur(p.last.pr, 2)}</div></div><div class="val"><b>${eur(p.t90, 2)}</b></div></li>`).join('')}</ul></div>
+    <div class="card"><div class="chead"><div><h2>Cambios de precio · últimos 12 meses</h2><div class="sub">Mismo producto en el mismo súper (3 compras o más): precio habitual de la primera mitad frente a la segunda, con los descuentos restados</div></div></div>
+      ${subidas.length ? `<ul class="list">${subidas.map(x => `<li style="align-items:center"><div class="body"><div class="ttl" style="font-weight:500">${esc(x.n)}</div><div class="txt">${esc(x.sup)}: ${eur(x.a.u, 2)} (${fmtDate(x.a.f)}) → ${eur(x.b.u, 2)} (${fmtDate(x.b.f)}) · ${x.k} compras</div></div><div class="val"><b class="${x.ch > 0 ? 'down' : 'up'}">${pctS(x.ch, 0)}</b></div></li>`).join('')}</ul>` : '<div class="small">Sin cambios de precio relevantes en el mismo súper.</div>'}
     </div>
   </div>
   ${hogarExtras(C, D)}`;
@@ -2688,7 +2684,7 @@ function afterHogar() {
   if ($('cPick')) $('cPick').onclick = () => $('cfile').click();
   if ($('cRetry')) $('cRetry').onclick = () => { CLOADING = true; CERR = ''; render(); casaCheck(true).catch(e => { CERR = e.message; }).finally(() => { CLOADING = false; render(); }); };
   if (!CASA) return;
-  document.querySelectorAll('#hMesSel button').forEach(b => b.addEventListener('click', () => { UI.hMes = +b.dataset.v; saveUI(); render(); }));
+  if (document.getElementById('hMesSel')) document.getElementById('hMesSel').addEventListener('change', e => { UI.hMes = +e.target.value; saveUI(); render(); });
   const D = casaDerive(CASA), ks = D.keys.filter(k => D.meses[k].total > 0).slice(-13);
   barChart($('hMes'), { labels: ks.map(mLab), stacked: true, height: 240, highlight: ks.indexOf(isNum(UI.hMes) && D.meses[UI.hMes] ? UI.hMes : D.cur),
     series: [{ name: 'Alquiler', color: '--s1', values: ks.map(k => D.meses[k].alq) }, { name: 'Consumos', color: '--s4', values: ks.map(k => D.meses[k].cons) }, { name: 'Compra', color: '--s6', values: ks.map(k => D.meses[k].compra) }, { name: 'Otros', color: '--s7', values: ks.map(k => D.meses[k].otros) }],
@@ -2804,19 +2800,43 @@ let LOCK_AT = 0, HIDDEN_AT = 0;
 document.addEventListener('visibilitychange', () => { if (document.hidden) HIDDEN_AT = Date.now(); else if (HIDDEN_AT && Date.now() - HIDDEN_AT > 5 * 60000) lockShow(); });
 
 /* ================= Hogar: lo que cuesta cada producto, dónde sale más barato y quién aporta ================= */
+/* Precio real por unidad de cada compra: suma las líneas del producto en ese ticket y resta sus descuentos.
+   Se dejan fuera los productos a peso (fruta, verdura, carne, pescado y lo que va en kg), porque sin el peso el precio no es comparable,
+   y las compras con un precio muy distinto al habitual del producto (otro formato o tamaño). */
+const PESO_CATS = ['fruta / verduras', 'pescado', 'carne'];
+function preciosCasa(C, D) {
+  if (D._pc) return D._pc;
+  const desde = D.hoy - 365, G = {};
+  C.compras.filter(x => x.f > desde && !PESO_CATS.includes(norm(x.cat)) && !/kg/i.test(String(x.com)) && norm(x.p) !== 'descuento').forEach(x => {
+    const k = x.p + '|' + x.sup + '|' + x.f, g = G[k] || (G[k] = { n: x.p, sup: x.sup, f: x.f, t: 0, q: 0 });
+    g.t += x.t; if (x.pr > 0) g.q += x.q || 1; });
+  const obs = Object.values(G).filter(g => g.q > 0 && g.t > 0).map(g => ({ ...g, u: g.t / g.q }));
+  const med = a => { const b = [...a].sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
+  const P = {}; obs.forEach(o => (P[o.n] || (P[o.n] = [])).push(o));
+  const baratos = [], cambios = [];
+  for (const [n, L0] of Object.entries(P)) {
+    const m0 = med(L0.map(o => o.u)), L = L0.filter(o => o.u <= m0 * 1.5 && o.u >= m0 / 1.5);
+    const S = {}; L.forEach(o => (S[o.sup] || (S[o.sup] = [])).push(o));
+    const st = Object.entries(S).filter(([, a]) => a.length >= 2).map(([sup, a]) => ({ sup, u: med(a.map(o => o.u)), k: a.length })).sort((a, b) => a.u - b.u);
+    if (st.length > 1 && L.length >= 3) { const bar = st[0], car = st[st.length - 1]; if (car.u > bar.u * 1.05) baratos.push({ n, k: L.length, bar, car, ah: (car.u - bar.u) * L.length }); }
+    let best = null;
+    for (const [sup, a] of Object.entries(S)) { if (a.length < 3) continue; a.sort((x, y) => x.f - y.f); const h = Math.ceil(a.length / 2), A = { u: med(a.slice(0, h).map(o => o.u)), f: a[0].f }, B = { u: med(a.slice(-h).map(o => o.u)), f: a[a.length - 1].f }, ch = B.u / A.u - 1;
+      if (Math.abs(ch) >= 0.05 && (!best || a.length > best.k || (a.length === best.k && Math.abs(ch) > Math.abs(best.ch)))) best = { n, sup, a: A, b: B, ch, k: a.length }; }
+    if (best) cambios.push(best);
+  }
+  baratos.sort((a, b) => b.ah - a.ah); cambios.sort((a, b) => Math.abs(b.ch) - Math.abs(a.ch));
+  return (D._pc = { baratos: baratos.slice(0, 12), cambios: cambios.slice(0, 10) });
+}
 function hogarExtras(C, D) {
-  const hoy = D.hoy, desde = hoy - 182, ult = C.compras.filter(x => x.f > desde && x.pr > 0), meses = 6;
+  const hoy = D.hoy, desde = hoy - 365, ult = C.compras.filter(x => x.f > desde && x.pr > 0), f0 = ult.reduce((m, x) => Math.min(m, x.f), hoy), meses = Math.max(1, Math.min(12, (hoy - f0) / 30.44));
   const P = {}; ult.forEach(x => { const p = P[x.p] || (P[x.p] = { n: x.p, cat: x.cat, t: 0, k: 0 }); p.t += x.t; p.k++; });
   const caros = Object.values(P).sort((a, b) => b.t - a.t).slice(0, 15), totMes = ult.reduce((a, x) => a + x.t, 0) / meses;
-  // mismo producto en varios súper (sin granel): precio medio por súper en el último año
-  const S = {}; C.compras.filter(x => x.f > hoy - 365 && x.pr > 0 && !/kg/i.test(String(x.com))).forEach(x => { const p = S[x.p] || (S[x.p] = { n: x.p, sup: {}, k: 0 }); const s = p.sup[x.sup] || (p.sup[x.sup] = { s: 0, k: 0 }); s.s += x.pr; s.k++; p.k++; });
-  const baratos = Object.values(S).map(p => { const L = Object.entries(p.sup).map(([s, o]) => ({ s, pr: o.s / o.k, k: o.k })).sort((a, b) => a.pr - b.pr); return L.length > 1 ? { n: p.n, k: p.k, bar: L[0], car: L[L.length - 1], ah: (L[L.length - 1].pr - L[0].pr) * p.k } : null; })
-    .filter(x => x && x.car.pr > x.bar.pr * 1.05 && x.car.pr < x.bar.pr * 1.8).sort((a, b) => b.ah - a.ah).slice(0, 12);
+  const baratos = preciosCasa(C, D).baratos;
   return `<div class="grid g2 mt">
-    <div class="card"><div class="chead"><div><h2>Lo que os cuesta cada producto al mes</h2><div class="sub">Media de los últimos 6 meses · la compra entera sale a ${eur(totMes)}/mes</div></div></div>
+    <div class="card"><div class="chead"><div><h2>Lo que os cuesta cada producto al mes</h2><div class="sub">Media de los últimos 12 meses${meses < 11.5 ? ' (tienes ' + Math.round(meses) + ' meses apuntados)' : ''} · la compra entera sale a ${eur(totMes)}/mes</div></div></div>
       <ul class="list">${caros.map(p => `<li style="align-items:center"><div class="body"><div class="ttl" style="font-weight:500">${esc(p.n)}</div><div class="txt">${esc(p.cat)} · ${(p.k / meses).toLocaleString('es-ES', { maximumFractionDigits: 1 })} veces al mes</div></div><div class="val"><b>${eur(p.t / meses, 2)}</b>/mes<br>${pct(totMes ? p.t / meses / totMes : 0, 1)} de la compra</div></li>`).join('')}</ul></div>
-    <div class="card"><div class="chead"><div><h2>Dónde sale más barato</h2><div class="sub">Lo que compráis en más de un súper · precio medio del último año (sin formatos muy distintos, como los packs grandes)</div></div></div>
-      ${baratos.length ? `<ul class="list">${baratos.map(x => `<li style="align-items:center"><div class="body"><div class="ttl" style="font-weight:500">${esc(x.n)}</div><div class="txt"><b class="up">${esc(x.bar.s)} ${eur(x.bar.pr, 2)}</b> · ${esc(x.car.s)} ${eur(x.car.pr, 2)}</div></div><div class="val"><b class="up">−${pct(1 - x.bar.pr / x.car.pr, 0)}</b><br>${x.k} compras</div></li>`).join('')}</ul>` : '<div class="small">Aún no hay productos comprados en varios súper.</div>'}</div>
+    <div class="card"><div class="chead"><div><h2>Dónde sale más barato</h2><div class="sub">Últimos 12 meses · precio habitual por unidad en cada súper donde lo habéis comprado 2 veces o más, con los descuentos restados · sin productos a peso ni formatos muy distintos · entre paréntesis, veces compradas</div></div></div>
+      ${baratos.length ? `<ul class="list">${baratos.map(x => `<li style="align-items:center"><div class="body"><div class="ttl" style="font-weight:500">${esc(x.n)}</div><div class="txt"><b class="up">${esc(x.bar.sup)} ${eur(x.bar.u, 2)}</b> (${x.bar.k}) · ${esc(x.car.sup)} ${eur(x.car.u, 2)} (${x.car.k})</div></div><div class="val"><b class="up">−${pct(1 - x.bar.u / x.car.u, 0)}</b><br>${x.k} compras</div></li>`).join('')}</ul>` : '<div class="small">Aún no hay productos comprados en varios súper.</div>'}</div>
   </div>
   ${conjuntaCard(C)}`;
 }
