@@ -212,6 +212,8 @@ tr.click:hover td { background: var(--surface-2); }
 .filters input[type=search] { min-width: 220px; flex: 1; max-width: 320px; }
 .filters label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); cursor: pointer; background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 6px 10px; }
 .msel { border: 1px solid var(--border); background: var(--surface-2); border-radius: 9px; padding: 7px 10px; font-size: 13.5px; font-weight: 500; max-width: 100%; }
+#privBtn.on { background: var(--accent-bg); color: var(--accent); border-color: transparent; }
+html.priv .topbar h1::after { content: 'Modo público'; margin-left: 8px; font-size: 11px; font-weight: 600; vertical-align: middle; padding: 2px 8px; border-radius: 99px; background: var(--accent-bg); color: var(--accent); }
 .seg { display: inline-flex; background: var(--chip); border-radius: 9px; padding: 3px; gap: 2px; }
 .seg button { border: 0; background: transparent; padding: 5px 11px; font-size: 12.5px; border-radius: 7px; color: var(--ink-2); cursor: pointer; font-weight: 500; }
 .seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
@@ -371,6 +373,7 @@ details.mcat[open] .arr { transform: rotate(90deg); }
       <button class="btn hidden" id="installBtn">Instalar app</button>
       <button class="btn icon bell" id="bellBtn" title="Avisos y notificaciones" aria-label="Avisos y notificaciones"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg><span class="badge hidden" id="bellBadge"></span></button>
       <button class="btn hidden" id="reconnectBtn">Reconectar con el Excel</button>
+      <button class="btn icon" id="privBtn" title="Ocultar importes (modo público)" aria-label="Ocultar importes" aria-pressed="false"></button>
       <button class="btn icon" id="themeBtn" title="Cambiar tema" aria-label="Cambiar tema"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
       <button class="btn primary" id="loadBtn">Conectar Excel</button>
       <input type="file" id="file" accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.macroEnabled.12" class="hidden">
@@ -402,7 +405,9 @@ details.mcat[open] .arr { transform: rotate(90deg); }
 const NF = (min, max) => new Intl.NumberFormat('es-ES', { minimumFractionDigits: min, maximumFractionDigits: max, useGrouping: 'always' });
 const nf0 = NF(0, 0), nf1 = NF(1, 1), nf2 = NF(2, 2);
 const isNum = x => typeof x === 'number' && isFinite(x);
-const eur = (x, d = 0) => !isNum(x) ? '—' : (d ? nf2 : nf0).format(x) + ' €';
+/* Modo público: oculta importes en euros y cantidades de acciones/participaciones; los porcentajes se ven */
+let PRIV = (() => { try { return localStorage.getItem('mc-priv') === '1'; } catch (e) { return false; } })();
+const eur = (x, d = 0) => !isNum(x) ? '—' : PRIV ? '••• €' : (d ? nf2 : nf0).format(x) + ' €';
 const eurS = (x, d = 0) => !isNum(x) ? '—' : (x > 0 ? '+' : x < 0 ? '−' : '') + eur(Math.abs(x), d);
 const pct = (x, d = 1) => !isNum(x) ? '—' : (d === 0 ? nf0 : d === 2 ? nf2 : nf1).format(x * 100) + ' %';
 const pctS = (x, d = 1) => !isNum(x) ? '—' : (x > 0 ? '+' : x < 0 ? '−' : '') + pct(Math.abs(x), d);
@@ -1420,7 +1425,7 @@ function niceTicks(min, max, count = 4) {
   for (let v = lo; v <= hi + step / 2; v += step) out.push(+v.toFixed(10));
   return out;
 }
-const kfmt = v => Math.abs(v) >= 1e6 ? (v % 1e6 ? nf1 : nf0).format(v / 1e6) + ' M' : Math.abs(v) >= 1000 ? nf0.format(v / 1000) + ' k' : Math.abs(v) < 10 && v % 1 ? nf1.format(v) : nf0.format(v);
+const kfmt = v => PRIV ? '•••' : Math.abs(v) >= 1e6 ? (v % 1e6 ? nf1 : nf0).format(v / 1e6) + ' M' : Math.abs(v) >= 1000 ? nf0.format(v / 1000) + ' k' : Math.abs(v) < 10 && v % 1 ? nf1.format(v) : nf0.format(v);
 
 function lineChart(el, { labels, series, height = 240, fmt = eur, tipTitle, zero = true, refs = [], extra, vrefs = [] }) {
   if (!el) return;
@@ -2918,6 +2923,27 @@ document.addEventListener('drop', async e => {
   if (it && it.getAsFileSystemHandle) { try { const h = await it.getAsFileSystemHandle(); if (h && h.kind === 'file') { HANDLE = h; await idb.set('handle', h); await readHandle(true); startPoll(); return; } } catch (err) {} }
   const f = e.dataTransfer?.files?.[0]; if (f) f.arrayBuffer().then(b => loadBuffer(b, { name: f.name, mod: f.lastModified, size: f.size })).then(syncLabel);
 });
+// --- modo público: botón del ojo, red de seguridad sobre todo el texto y aviso arriba
+const EYE = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.9 17.9A10.4 10.4 0 0 1 12 19c-6.5 0-10-7-10-7a18.6 18.6 0 0 1 4.1-5.1M9.9 5.2A9.6 9.6 0 0 1 12 5c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.2 3.2M14.1 14.1a3 3 0 1 1-4.2-4.2"/><path d="M2 2l20 20"/></svg>';
+const PRIV_RE = [[/[+−-]?\s?\d[\d.,]*\s?(k|M)?\s?€/g, m => (/^[+−-]/.test(m) ? m[0] : '') + '••• €'], [/\b\d[\d.,]*\s?(acc\.|acciones|part\.|participaciones)/g, (m, u) => '••• ' + u]];
+function maskNode(n) { if (!PRIV || !n.nodeValue || !/\d/.test(n.nodeValue)) return; let v = n.nodeValue; PRIV_RE.forEach(([re, f]) => v = v.replace(re, f)); if (v !== n.nodeValue) n.nodeValue = v; }
+function maskTree(root) { if (!PRIV || !root) return; const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) maskNode(n); }
+new MutationObserver(ms => { if (!PRIV) return; for (const m of ms) { if (m.type === 'characterData') maskNode(m.target); else m.addedNodes.forEach(n => n.nodeType === 3 ? maskNode(n) : maskTree(n)); } })
+  .observe(document.body, { childList: true, subtree: true, characterData: true });
+function privUI() {
+  const b = document.getElementById('privBtn'); b.innerHTML = PRIV ? EYE_OFF : EYE; b.setAttribute('aria-pressed', PRIV); b.classList.toggle('on', PRIV);
+  b.title = PRIV ? 'Modo público activado: toca para ver tus cifras' : 'Ocultar importes (modo público)';
+  document.documentElement.classList.toggle('priv', PRIV);
+}
+document.getElementById('privBtn').addEventListener('click', () => {
+  PRIV = !PRIV; try { localStorage.setItem('mc-priv', PRIV ? '1' : '0'); } catch (e) {}
+  privUI(); if (DATA) render(); else maskTree(document.body);
+  if (document.getElementById('drawer').classList.contains('on')) { if (UI.ficha) renderFicha(); else if (UI.panel === 'avisos') renderAvisos(); else if (UI.panel === 'ajustes') renderAjustes(); }
+  if (PRIV) maskTree(document.body);
+  toast(PRIV ? 'Modo público: importes ocultos' : 'Cifras visibles');
+});
+privUI(); maskTree(document.body);
 document.getElementById('themeBtn').addEventListener('click', () => {
   const r = document.documentElement, cur = r.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   r.dataset.theme = cur === 'dark' ? 'light' : 'dark'; try { localStorage.setItem('micartera.theme', r.dataset.theme); } catch (e) {}
