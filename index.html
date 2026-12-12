@@ -218,6 +218,8 @@ tr.click:hover td { background: var(--surface-2); }
 /* drawer */
 .scrim { position: fixed; inset: 0; background: rgba(10,14,22,.42); z-index: 60; opacity: 0; pointer-events: none; transition: opacity .18s; }
 .scrim.on { opacity: 1; pointer-events: auto; }
+#lockScr { position: fixed; inset: 0; z-index: 200; background: var(--page); display: grid; place-items: center; padding: 24px; }
+#lockScr .lockbox { text-align: center; display: flex; flex-direction: column; align-items: center; max-width: 320px; }
 .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(640px, 100vw); background: var(--page); z-index: 70; box-shadow: var(--shadow-lg); transform: translateX(102%); transition: transform .22s ease; overflow-y: auto; }
 .drawer.on { transform: none; }
 .drawer .dhead { position: sticky; top: 0; background: var(--surface); border-bottom: 1px solid var(--border); padding: 18px 22px; display: flex; gap: 14px; align-items: center; z-index: 2; }
@@ -670,7 +672,9 @@ async function reconnect() {
 }
 async function init() {
   const qs = new URLSearchParams(location.search);
-  const gs = await idb.get('gastos'); if (gs && gs.GASTOS) { GASTOS = gs.GASTOS; GMETA = gs.GMETA; }
+  lockShow();
+  if (qs.get('tab') && VIEWS[qs.get('tab')]) { UI.tab = qs.get('tab'); saveUI(); }
+  const gs = await idb.get('gastos'); if (gs && gs.GASTOS) { GASTOS = gs.GASTOS; GMETA = gs.GMETA; setTimeout(() => checkGastosAvisos().catch(() => {}), 1500); }
   const cs = await idb.get('casa'); if (cs && cs.CASA) { CASA = cs.CASA; CMETA = cs.CMETA; }
   if (qs.get('csrc')) fetch(qs.get('csrc')).then(r => r.arrayBuffer()).then(b => loadCasa(b, { name: C_FILE, mod: Date.now(), src: 'dev' })).catch(e => { CERR = e.message; });
   if (qs.get('gsrc')) fetch(qs.get('gsrc')).then(r => r.arrayBuffer()).then(b => loadGastos(b, { name: G_FILE, mod: Date.now(), src: 'dev' })).catch(e => { GERR = e.message; });
@@ -761,7 +765,7 @@ const MES_N = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', '
 function gMonthSheets() { const d = new Date(), out = []; for (let k = 0; k < 2; k++) { const x = new Date(d.getFullYear(), d.getMonth() - k, 1); out.push({ name: MES_N[x.getMonth()] + x.getFullYear(), label: MES_N[x.getMonth()].charAt(0) + MES_N[x.getMonth()].slice(1).toLowerCase() + ' ' + x.getFullYear(), y: x.getFullYear(), m: x.getMonth() }); } return out; }
 const G_SHEETS = () => [...G_BASE, ...gMonthSheets().map(m => m.name)];
 // Versión del lector: si la app aprende a leer algo nuevo del Excel, se vuelve a descargar aunque el archivo no haya cambiado
-const G_VER = 2, C_VER = 1;
+const G_VER = 2, C_VER = 2;
 function parseGastos(wb) {
   const aoa = name => { const k = wb.SheetNames.find(n => norm(n) === norm(name)); return k ? XLSX.utils.sheet_to_json(fixRef(wb.Sheets[k]), { header: 1, raw: true, defval: null, blankrows: true }) : null; };
   const A = aoa('PANEL'), PT = aoa('PATRIMONIO'), RA = aoa('RESUMEN ANUAL'), CU = aoa('CUENTAS'), TP = aoa('TOPES');
@@ -871,6 +875,7 @@ async function loadGastos(buf, meta) {
   const wb = XLSX.read(buf, { type: 'array', sheets: G_SHEETS(), cellFormula: false, cellHTML: false, cellStyles: false, cellDates: false });
   const first = !GASTOS;
   GASTOS = parseGastos(wb); GASTOS.ver = G_VER; GMETA = meta; GERR = '';
+  setTimeout(() => checkGastosAvisos().catch(() => {}), 800);
   idb.set('gastos', { GASTOS, GMETA });
   if (DATA) softRender();
   if (!first && meta.src === 'drive') toast('Gastos actualizados con tu último Excel');
@@ -914,7 +919,7 @@ function parseCasa(wb) {
   const OC = aoa('Operaciones Compra'), BD = aoa('Base de Datos Compra'), OA = aoa('Operaciones Alquiler'), OK = aoa('Operaciones Consumos'), CC = aoa('Cuenta Conjunta');
   if (!OC || !BD) throw new Error('No parece el Excel de casa (faltan las hojas Operaciones Compra y Base de Datos Compra)');
   const txt = v => typeof v === 'string' ? norm(v) : '';
-  const head = (rows, a, b) => { if (!rows) return null; for (let r = 0; r < Math.min(rows.length, 20); r++) { const row = rows[r] || []; for (let c = 0; c < row.length; c++) if (txt(row[c]) === norm(a) && (!b || txt(row[c + 1]) === norm(b))) return { r, cols: Object.fromEntries(row.map((h, j) => [txt(h), j]).filter(([h]) => h)) }; } return null; };
+  const head = (rows, a, b) => { if (!rows) return null; for (let r = 0; r < Math.min(rows.length, 20); r++) { const row = rows[r] || []; for (let c = 0; c < row.length; c++) if (txt(row[c]) === norm(a) && (!b || txt(row[c + 1]) === norm(b))) { const cols = {}; row.forEach((h, j) => { const t = txt(h); if (t && !(t in cols)) cols[t] = j; }); return { r, cols }; } } return null; };
   const C = { prods: {}, compras: [], alq: [], cons: [], otros: [], aporta: 900, inicio: null };
   const hb = head(BD, 'Producto', 'Duración (Semanas)');
   if (hb) { const k = hb.cols; for (let r = hb.r + 1; r < BD.length; r++) { const row = BD[r] || [], p = row[k['producto']]; if (!p) continue;
@@ -931,6 +936,9 @@ function parseCasa(wb) {
   if (CC) {
     for (let r = 0; r < 12 && r < CC.length; r++) { const row = CC[r] || []; const lab = txt(row[1]);
       if (/^aportacion mensual/.test(lab) && isNum(row[2])) C.aporta = row[2]; if (/^mes de partida/.test(lab) && isNum(row[2])) C.inicio = row[2]; }
+    const hm = head(CC, 'Mes', 'Aporta Miguel');
+    if (hm) { const k = hm.cols; C.aport = []; for (let r = hm.r + 1; r < CC.length; r++) { const row = CC[r] || [], m = row[k['mes']]; if (!isNum(m)) continue;
+      C.aport.push({ m, mi: row[k['aporta miguel']], isa: row[k['aporta isabel']], cab: row[k['por cabeza']], saldo: row[k['saldo calculado']] }); } }
     const hc = head(CC, 'Fecha', 'Concepto');
     if (hc) { const k = hc.cols; for (let r = hc.r + 1; r < CC.length; r++) { const row = CC[r] || [], f = row[k['fecha']], v = row[k['importe']]; if (!isNum(f) || !isNum(v)) continue; C.otros.push({ f, con: row[k['concepto']] || '', cat: row[k['categoria']] || '', v }); } }
   }
@@ -1632,6 +1640,7 @@ function viewResumen() {
   const MKL = mkLive(), mk = MKL.kpis[0];
   return `
   ${todayCard(PM, MKL)}
+  ${resumenMesCard()}
   ${LIVE_AT ? marketsStrip(6).replace('class="card mkts"', 'class="card mkts" style="margin:16px 0"') : '<div class="mt"></div>'}
   <div class="grid g3">
     <div class="card hero span2">
@@ -1662,6 +1671,7 @@ function viewResumen() {
     </div>
   </div>
   ${perfCard()}
+  ${rentAnualCard()}
   ${(() => { const S = cartV(true), bc = benchmark(), bs = benchmark(S.ex), r = (bm, inv) => bm && inv ? (bm.val - inv) / inv : null, mc = r(bc, C.coste), ms = r(bs, S.C.coste),
       idx = benchList().map(B => ({ n: B.def.name, c: r(benchmark([], B), C.coste), s: r(benchmark(S.ex, B), S.C.coste) }));
     return `<div class="card mt"><div class="chead"><div><h2>Dependencia de Airbus</h2><div class="sub">${esc(C.sinAir.nota || '')}</div></div></div>
@@ -2340,6 +2350,8 @@ function renderAjustes() {
       <div class="field"><label for="cFund">Avisarme si uno de mis fondos (por su índice) se mueve en el día más de</label><select id="cFund">${[0.01, 0.015, 0.02, 0.03].map(v => `<option value="${v}" ${v === fa ? 'selected' : ''}>${pct(v, 1)}</option>`).join('')}</select></div>
       <div class="field"><label for="cDaily">Resumen del día a las 22:00 (lunes a viernes)</label><select id="cDaily"><option value="1" ${CONN.daily !== false ? 'selected' : ''}>Sí, mándamelo</option><option value="0" ${CONN.daily === false ? 'selected' : ''}>No</option></select></div><div id="cWorkerMsg"></div><button class="btn mt" id="cWorkerTest">Probar</button></div>
     <button class="btn primary" id="cSave" style="width:100%;justify-content:center;margin-top:16px;padding:11px">Guardar y conectar</button>
+    <div class="card mt"><h2 style="margin:0;font-size:15px">🔒 Bloqueo con huella o cara</h2><div class="small">Al abrir la app (y al volver a ella tras 5 minutos fuera) te pide la huella o la cara de este móvil. Si falla, puedes entrar con tu clave.</div>
+      <div id="cLockMsg"></div><button class="btn mt" id="cLock">${localStorage.getItem(LOCK_KEY) ? 'Quitar el bloqueo' : 'Activar el bloqueo'}</button></div>
     <div class="card mt"><h2 style="margin:0;font-size:15px">3 · Alertas al instante en este dispositivo</h2><div class="small">Te llegan aunque la app esté cerrada: empresas que bajan de su precio de entrada, movimientos fuertes de tus acciones o de tu cartera, y los recordatorios de tu plan a su hora.</div>
       <div id="cPushMsg"></div><div style="display:flex;gap:8px;flex-wrap:wrap" class="mt"><button class="btn primary" id="cPush">Activar alertas</button><button class="btn" id="cPushTest">Enviar una prueba</button></div></div>
   </div>`;
@@ -2351,6 +2363,11 @@ function renderAjustes() {
   $('cWorkerTest').onclick = async () => { read(); try { check(); if (!CONN.worker) throw new Error('Pega primero la URL'); $('cWorkerMsg').innerHTML = '<div class="small mt">Probando…</div>'; const h = await api('/api/health'); const q = await api('/api/quotes?s=' + encodeURIComponent('^IBEX,AENA.MC')); const ib = q['^IBEX']; msg('cWorkerMsg', true, `Servidor OK · IBEX 35 ${ib && ib.p ? nf0.format(ib.p) : '—'} · ${h.dispositivos} dispositivo(s) con alertas${h.estado ? ' · vigilando ' + (h.estado.posiciones + h.estado.vigiladas) + ' valores' : ''}`); } catch (e) { msg('cWorkerMsg', false, e.message === 'Failed to fetch' ? 'No responde. Revisa la URL del Worker.' : e.message); } };
   $('cSave').onclick = async () => { read(); try { check(); await saveConn(); toast('Conexiones guardadas'); startDrive(); startLive(); BENCH = null; BENCHS = {}; loadBench(); postState(true); syncLabel(); } catch (e) { toast(e.message); } };
   $('cPush').onclick = async () => { read(); try { check(); if (!CONN.worker) throw new Error('Primero configura y guarda el servidor (paso 2)'); $('cPushMsg').innerHTML = '<div class="small mt">Activando…</div>'; await enablePush(); msg('cPushMsg', true, 'Alertas activadas en este dispositivo. Pulsa «Enviar una prueba».'); } catch (e) { msg('cPushMsg', false, e.message); } };
+  $('cLock').onclick = async () => {
+    try { if (localStorage.getItem(LOCK_KEY)) { await lockVerify(); localStorage.removeItem(LOCK_KEY); msg('cLockMsg', true, 'Bloqueo quitado'); }
+      else { await lockEnable(); LOCK_AT = Date.now(); msg('cLockMsg', true, 'Bloqueo activado: la próxima vez que abras la app te pedirá la huella o la cara'); }
+      $('cLock').textContent = localStorage.getItem(LOCK_KEY) ? 'Quitar el bloqueo' : 'Activar el bloqueo';
+    } catch (e) { msg('cLockMsg', false, e.name === 'NotAllowedError' ? 'Cancelado' : e.message); } };
   $('cPushTest').onclick = async () => { read(); try { const r = await api('/api/push/test', { method: 'POST' }); msg('cPushMsg', r.enviados > 0, r.enviados > 0 ? `Enviada a ${r.enviados} dispositivo(s). Debería llegarte en unos segundos.` : 'No hay ningún dispositivo con las alertas activadas. Pulsa «Activar alertas».'); } catch (e) { msg('cPushMsg', false, e.message); } };
 }
 
@@ -2663,7 +2680,8 @@ function viewHogar() {
     <div class="card"><div class="chead"><div><h2>Cambios de precio</h2><div class="sub">Productos comprados en las últimas 6 semanas cuyo precio cambió un 5 % o más frente a la compra anterior</div></div></div>
       ${subidas.length ? `<ul class="list">${subidas.map(p => { const ch = p.last.pr / p.prevPr - 1; return `<li style="align-items:center"><div class="body"><div class="ttl" style="font-weight:500">${esc(p.n)}</div><div class="txt">${eur(p.prevPr, 2)} → ${eur(p.last.pr, 2)} · ${esc(p.last.sup)}, ${fmtDate(p.last.f)}</div></div><div class="val"><b class="${ch > 0 ? 'down' : 'up'}">${pctS(ch, 0)}</b></div></li>`; }).join('')}</ul>` : '<div class="small">Sin cambios de precio relevantes.</div>'}
     </div>
-  </div>`;
+  </div>
+  ${hogarExtras(C, D)}`;
 }
 function afterHogar() {
   const $ = id => document.getElementById(id);
@@ -2676,6 +2694,142 @@ function afterHogar() {
     series: [{ name: 'Alquiler', color: '--s1', values: ks.map(k => D.meses[k].alq) }, { name: 'Consumos', color: '--s4', values: ks.map(k => D.meses[k].cons) }, { name: 'Compra', color: '--s6', values: ks.map(k => D.meses[k].compra) }, { name: 'Otros', color: '--s7', values: ks.map(k => D.meses[k].otros) }],
     refs: CASA.aporta ? [{ v: 2 * CASA.aporta, color: '--ink-3', label: 'Aportáis' }] : [] });
   wireDonut($('hSup'), foldOthers(Object.entries(D.sups).map(([l, v]) => ({ l, v })), 5));
+}
+/* ================= Avisos de presupuesto y resumen del mes (con el Excel de gastos) ================= */
+const MES_L = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+function lsGet(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } }
+function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+async function checkGastosAvisos() {
+  if (!GASTOS || !GASTOS.meses || !GASTOS.meses.length) return;
+  const now = new Date(), out = [];
+  // 1) categorías del mes al 80 % y al 100 % del presupuesto
+  const M = GASTOS.meses.find(m => m.y === now.getFullYear() && m.m === now.getMonth());
+  if (M) {
+    let st = lsGet('mc-pres', {}); if (st.mes !== M.name) st = { mes: M.name, lv: {} };
+    const lvl = (r, p) => p > 0 ? (r >= p ? 100 : r >= 0.8 * p ? 80 : 0) : 0;
+    M.cats.filter(c => c.pres > 0).forEach(c => { const l = lvl(c.real, c.pres), prev = st.lv[c.c] || 0;
+      if (l > prev) out.push({ kind: 'presupuesto', tk: '', prio: l === 100 ? 3 : 2, title: l === 100 ? `🚨 Te has pasado en ${c.c.toLowerCase()}` : `⚠️ Llevas el ${pct(c.real / c.pres, 0)} de ${c.c.toLowerCase()}`,
+        body: `${eur(c.real)} de ${eur(c.pres)} presupuestados en ${MES_L[M.m]}${l === 100 ? ' · ' + eur(c.real - c.pres) + ' de más' : ' · te quedan ' + eur(c.pres - c.real)}` });
+      if (l !== prev) st.lv[c.c] = Math.max(l, prev); });
+    if (M.total && M.total.pres > 0) { const l = lvl(isNum(M.res.gasto) ? M.res.gasto : M.total.real, M.total.pres), prev = st.lv.__total || 0;
+      if (l > prev) out.push({ kind: 'presupuesto', tk: '', prio: 4, title: l === 100 ? '🚨 Has gastado todo el presupuesto del mes' : '⚠️ Llevas el 80 % del presupuesto del mes', body: `${eur(isNum(M.res.gasto) ? M.res.gasto : M.total.real)} de ${eur(M.total.pres)} en ${MES_L[M.m]}` });
+      if (l > prev) st.lv.__total = l; }
+    lsSet('mc-pres', st);
+  }
+  // 2) resumen del mes anterior (una vez, a partir del día 1)
+  const R = gResumenPrev();
+  if (R && lsGet('mc-resumen-mes', '') !== R.name) {
+    out.push({ kind: 'resumen-mes', tk: '', prio: 5, title: `📅 Tu ${MES_L[R.m]}: gastaste ${eur(R.gasto)}${isNum(R.pres) ? (R.gasto <= R.pres ? ' (dentro del presupuesto)' : ' (' + eur(R.gasto - R.pres) + ' por encima)') : ''}`,
+      body: `Ahorraste ${eur(R.ahorro)}${isNum(R.invertido) ? ' e invertiste ' + eur(R.invertido) : ''}${isNum(R.ant) ? ' · hace un año gastaste ' + eur(R.ant) : ''}${R.top ? ' · donde más: ' + R.top : ''}` });
+    lsSet('mc-resumen-mes', R.name);
+  }
+  if (out.length) await handleAvisos(out.sort((a, b) => b.prio - a.prio));
+}
+function gResumenPrev() {
+  if (!GASTOS || !GASTOS.meses) return null;
+  const now = new Date(), p = new Date(now.getFullYear(), now.getMonth() - 1, 1), M = GASTOS.meses.find(m => m.y === p.getFullYear() && m.m === p.getMonth());
+  if (!M || !isNum(M.res.gasto)) return null;
+  const mrow = (GASTOS.mes || []).find(x => norm(String(x.m || '')).slice(0, 3) === norm(MES[p.getMonth()]));
+  const top = [...M.cats].filter(c => c.real > 0).sort((a, b) => b.real - a.real).slice(0, 2).map(c => c.c.charAt(0) + c.c.slice(1).toLowerCase() + ' ' + eur(c.real)).join(', ');
+  return { name: M.name, m: p.getMonth(), gasto: M.res.gasto, pres: M.total && M.total.pres, ahorro: M.res.ahorro, invertido: M.res.invertido, ingresos: M.res.ingresos, ant: mrow && isNum(mrow.ant) && mrow.ant > 0 ? mrow.ant : null, top };
+}
+function resumenMesCard() {
+  const R = gResumenPrev(); if (!R || new Date().getDate() > 15) return '';
+  return `<div class="card mt"><div class="chead"><div><h2>Así fue tu ${MES_L[R.m]}</h2><div class="sub">Resumen del mes que acaba de terminar · sale la primera quincena de cada mes</div></div></div>
+    <div class="grid g4" style="gap:12px">
+      <div class="card kpi sm" style="box-shadow:none;background:var(--surface-2)"><div class="l">Gastaste</div><div class="v">${eur(R.gasto)}</div><div class="f">${isNum(R.pres) ? `<span class="${R.gasto <= R.pres ? 'up' : 'down'}">${R.gasto <= R.pres ? eur(R.pres - R.gasto) + ' por debajo' : eur(R.gasto - R.pres) + ' por encima'}</span> del presupuesto` : ''}</div></div>
+      <div class="card kpi sm" style="box-shadow:none;background:var(--surface-2)"><div class="l">Ahorraste</div><div class="v ${cls(R.ahorro)}">${eur(R.ahorro)}</div><div class="f">${isNum(R.ingresos) && R.ingresos ? pct(R.ahorro / R.ingresos, 0) + ' de lo que ingresaste' : ''}</div></div>
+      <div class="card kpi sm" style="box-shadow:none;background:var(--surface-2)"><div class="l">Invertiste</div><div class="v">${isNum(R.invertido) ? eur(R.invertido) : '—'}</div><div class="f">neto, en el mes</div></div>
+      <div class="card kpi sm" style="box-shadow:none;background:var(--surface-2)"><div class="l">Hace un año</div><div class="v">${isNum(R.ant) ? eur(R.ant) : '—'}</div><div class="f">${isNum(R.ant) ? `<span class="${R.gasto <= R.ant ? 'up' : 'down'}">${R.gasto <= R.ant ? eur(R.ant - R.gasto) + ' menos' : eur(R.gasto - R.ant) + ' más'}</span> que este` : 'gasto del mismo mes'}</div></div>
+    </div>${R.top ? `<div class="small mt">Donde más gastaste: ${esc(R.top)}.</div>` : ''}</div>`;
+}
+
+/* ================= Rentabilidad año a año frente a los índices (método Dietz modificado) ================= */
+function rentAnual(sin) {
+  if (!DATA || !(DATA.ops || []).length) return [];
+  const ex = sin ? AIRX() : [], ED = evoDaily(), E = ED || evoMerged(); if (!E.length) return [];
+  const toT = f => (f - 25569) * 86400000, toS = t => Math.floor(t / 86400000) + 25569;
+  const pts = E.map(e => ({ f: e.f, v: sin ? e.valSin : (e.acc ?? e.valor) })).filter(p => isNum(p.v));
+  const valAt = f => { let v = 0; for (const p of pts) { if (p.f <= f) v = p.v; else break; } return v; };
+  const flows = (DATA.ops || []).filter(o => isNum(o.eur) && !ex.includes(o.tk)).map(o => ({ f: o.f, v: /venta/i.test(o.tipo || '') ? -o.eur : o.eur })).sort((a, b) => a.f - b.f);
+  if (!flows.length) return [];
+  const y0 = sd(flows[0].f).getUTCFullYear(), today = toS(Date.now()), yN = new Date().getFullYear(), bl = benchList(), out = [];
+  const dietz = (v0, v1, fl, a, b) => { const T = b - a || 1, net = fl.reduce((s, x) => s + x.v, 0), w = fl.reduce((s, x) => s + x.v * (b - x.f) / T, 0), base = v0 + w; return base > 0 ? (v1 - v0 - net) / base : null; };
+  for (let y = y0; y <= yN; y++) {
+    const a = Math.max(toS(Date.UTC(y, 0, 1)) - 1, flows[0].f - 1), b = y === yN ? today : toS(Date.UTC(y, 11, 31));
+    const fl = flows.filter(x => x.f > a && x.f <= b), v0 = y === y0 ? 0 : valAt(a), v1 = y === yN ? (sin ? cartV(true).C.valor : V.C.valor) : valAt(b);
+    const d1 = divAt(b, ex) - divAt(a, ex), r = dietz(v0, v1 + d1, fl, a, b);
+    const idx = bl.map(B => { const bv = f => benchUnitsAt(toT(f), ex, B) * (f >= today ? benchLast(B) : priceAt(B.pts, toT(f))); return { n: B.def.name, c: B.def.color, r: dietz(y === y0 ? 0 : bv(a), bv(b), fl, a, b) }; });
+    out.push({ y, parcial: y === yN || y === y0, r, idx });
+  }
+  return out;
+}
+function rentAnualCard() {
+  const A = cartV(), R = rentAnual(A.sin); if (!R.length) return '';
+  const names = (R[0].idx || []).map(i => i.n);
+  return `<div class="card flush mt"><div class="chead"><div><h2>Año a año frente a los índices</h2><div class="sub">${A.sin ? 'Tus acciones sin Airbus' : 'Tus acciones'}, con dividendos · índices con dividendos reinvertidos · mismo dinero y mismas fechas</div></div>${airSeg()}</div>
+    <div class="tbl"><table><thead><tr><th>Año</th><th class="n">Tú</th>${names.map(n => `<th class="n">${esc(n)}</th>`).join('')}</tr></thead><tbody>
+    ${R.slice().reverse().map(x => `<tr><td>${x.y}${x.parcial ? '<span class="small"> · ' + (x.y === new Date().getFullYear() ? 'en curso' : 'desde tu 1.ª compra') + '</span>' : ''}</td><td class="n"><b class="${cls(x.r)}">${pctS(x.r)}</b></td>${x.idx.map(i => `<td class="n"><span class="${cls(i.r)}">${pctS(i.r)}</span>${isNum(x.r) && isNum(i.r) ? `<div class="small">${x.r >= i.r ? '🏆 ' : ''}${pctS(x.r - i.r)}</div>` : ''}</td>`).join('')}</tr>`).join('')}
+    </tbody></table></div><div class="small" style="padding:10px 20px 16px">Rentabilidad de cada año teniendo en cuenta cuándo metiste o sacaste dinero (método Dietz modificado). Debajo de cada índice, cuánto le sacas (o te saca).</div></div>`;
+}
+
+/* ================= Bloqueo con huella o cara (WebAuthn) ================= */
+const LOCK_KEY = 'mc-lock';
+const b64u = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const ub64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
+async function lockEnable() {
+  if (!window.PublicKeyCredential || !(await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().catch(() => false))) throw new Error('Este dispositivo no tiene huella o reconocimiento facial disponible para webs');
+  const c = await navigator.credentials.create({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: 'Mi Cartera', id: location.hostname }, user: { id: crypto.getRandomValues(new Uint8Array(16)), name: 'micartera', displayName: 'Mi Cartera' },
+    pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' }, timeout: 60000 } });
+  localStorage.setItem(LOCK_KEY, b64u(c.rawId));
+}
+async function lockVerify() {
+  const id = localStorage.getItem(LOCK_KEY); if (!id) return true;
+  await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), allowCredentials: [{ type: 'public-key', id: ub64(id) }], userVerification: 'required', timeout: 60000 } });
+  return true;
+}
+function lockShow() {
+  if (!localStorage.getItem(LOCK_KEY) || document.getElementById('lockScr')) return;
+  const d = document.createElement('div'); d.id = 'lockScr';
+  d.innerHTML = `<div class="lockbox"><div style="font-size:44px">🔒</div><h2 style="margin:8px 0 4px">Mi Cartera</h2><div class="small">Desbloquea con tu huella o tu cara</div>
+    <button class="btn primary" id="lockGo" style="margin-top:18px;padding:11px 22px">Desbloquear</button>
+    <button class="btn" id="lockKey" style="margin-top:10px">Entrar con mi clave</button><div id="lockMsg" class="small" style="margin-top:10px;color:var(--down)"></div></div>`;
+  document.body.appendChild(d);
+  const go = async () => { try { await lockVerify(); d.remove(); LOCK_AT = Date.now(); } catch (e) { document.getElementById('lockMsg').textContent = 'No se ha podido comprobar. Vuelve a intentarlo.'; } };
+  document.getElementById('lockGo').onclick = go;
+  document.getElementById('lockKey').onclick = () => { const k = prompt('Escribe tu clave de Mi Cartera (la de ⚙️ Conexiones)'); if (k != null && CONN.key && k.trim() === CONN.key) { d.remove(); LOCK_AT = Date.now(); } else if (k != null) document.getElementById('lockMsg').textContent = 'Clave incorrecta'; };
+  setTimeout(go, 300);
+}
+let LOCK_AT = 0, HIDDEN_AT = 0;
+document.addEventListener('visibilitychange', () => { if (document.hidden) HIDDEN_AT = Date.now(); else if (HIDDEN_AT && Date.now() - HIDDEN_AT > 5 * 60000) lockShow(); });
+
+/* ================= Hogar: lo que cuesta cada producto, dónde sale más barato y quién aporta ================= */
+function hogarExtras(C, D) {
+  const hoy = D.hoy, desde = hoy - 182, ult = C.compras.filter(x => x.f > desde && x.pr > 0), meses = 6;
+  const P = {}; ult.forEach(x => { const p = P[x.p] || (P[x.p] = { n: x.p, cat: x.cat, t: 0, k: 0 }); p.t += x.t; p.k++; });
+  const caros = Object.values(P).sort((a, b) => b.t - a.t).slice(0, 15), totMes = ult.reduce((a, x) => a + x.t, 0) / meses;
+  // mismo producto en varios súper (sin granel): precio medio por súper en el último año
+  const S = {}; C.compras.filter(x => x.f > hoy - 365 && x.pr > 0 && !/kg/i.test(String(x.com))).forEach(x => { const p = S[x.p] || (S[x.p] = { n: x.p, sup: {}, k: 0 }); const s = p.sup[x.sup] || (p.sup[x.sup] = { s: 0, k: 0 }); s.s += x.pr; s.k++; p.k++; });
+  const baratos = Object.values(S).map(p => { const L = Object.entries(p.sup).map(([s, o]) => ({ s, pr: o.s / o.k, k: o.k })).sort((a, b) => a.pr - b.pr); return L.length > 1 ? { n: p.n, k: p.k, bar: L[0], car: L[L.length - 1], ah: (L[L.length - 1].pr - L[0].pr) * p.k } : null; })
+    .filter(x => x && x.car.pr > x.bar.pr * 1.05 && x.car.pr < x.bar.pr * 1.8).sort((a, b) => b.ah - a.ah).slice(0, 12);
+  return `<div class="grid g2 mt">
+    <div class="card"><div class="chead"><div><h2>Lo que os cuesta cada producto al mes</h2><div class="sub">Media de los últimos 6 meses · la compra entera sale a ${eur(totMes)}/mes</div></div></div>
+      <ul class="list">${caros.map(p => `<li style="align-items:center"><div class="body"><div class="ttl" style="font-weight:500">${esc(p.n)}</div><div class="txt">${esc(p.cat)} · ${(p.k / meses).toLocaleString('es-ES', { maximumFractionDigits: 1 })} veces al mes</div></div><div class="val"><b>${eur(p.t / meses, 2)}</b>/mes<br>${pct(totMes ? p.t / meses / totMes : 0, 1)} de la compra</div></li>`).join('')}</ul></div>
+    <div class="card"><div class="chead"><div><h2>Dónde sale más barato</h2><div class="sub">Lo que compráis en más de un súper · precio medio del último año (sin formatos muy distintos, como los packs grandes)</div></div></div>
+      ${baratos.length ? `<ul class="list">${baratos.map(x => `<li style="align-items:center"><div class="body"><div class="ttl" style="font-weight:500">${esc(x.n)}</div><div class="txt"><b class="up">${esc(x.bar.s)} ${eur(x.bar.pr, 2)}</b> · ${esc(x.car.s)} ${eur(x.car.pr, 2)}</div></div><div class="val"><b class="up">−${pct(1 - x.bar.pr / x.car.pr, 0)}</b><br>${x.k} compras</div></li>`).join('')}</ul>` : '<div class="small">Aún no hay productos comprados en varios súper.</div>'}</div>
+  </div>
+  ${conjuntaCard(C)}`;
+}
+function conjuntaCard(C) {
+  const A = (C.aport || []).filter(a => isNum(a.mi) || isNum(a.isa)); if (!A.length) return '';
+  const y = new Date().getFullYear(), Y = A.filter(a => sd(a.m).getUTCFullYear() === y), s = k => Y.reduce((t, a) => t + (a[k] || 0), 0), last = A.filter(a => isNum(a.saldo)).slice(-1)[0];
+  return `<div class="card mt"><div class="chead"><div><h2>Cuenta conjunta · ${y}</h2><div class="sub">Lo que pone cada uno y lo que se gasta por cabeza, de la hoja Cuenta Conjunta</div></div></div>
+    <div class="grid g4" style="gap:12px">
+      <div class="card kpi sm" style="box-shadow:none;background:var(--surface-2)"><div class="l">Aporta Miguel</div><div class="v">${eur(s('mi'))}</div><div class="f">${Y.length} ${Y.length === 1 ? 'mes' : 'meses'}</div></div>
+      <div class="card kpi sm" style="box-shadow:none;background:var(--surface-2)"><div class="l">Aporta Isabel</div><div class="v">${eur(s('isa'))}</div><div class="f">${s('mi') !== s('isa') ? 'diferencia ' + eur(Math.abs(s('mi') - s('isa'))) : 'lo mismo los dos'}</div></div>
+      <div class="card kpi sm" style="box-shadow:none;background:var(--surface-2)"><div class="l">Gasto por cabeza</div><div class="v">${eur(s('cab'))}</div><div class="f">alquiler, consumos, compra y otros</div></div>
+      <div class="card kpi sm" style="box-shadow:none;background:var(--surface-2)"><div class="l">Saldo calculado</div><div class="v">${last ? eur(last.saldo) : '—'}</div><div class="f">${last ? 'a ' + fmtMonth(last.m) : 'pon el saldo inicial en la hoja'}</div></div>
+    </div></div>`;
 }
 const VIEWS = { resumen: [viewResumen, afterResumen], gastos: [viewGastos, afterGastos], hogar: [viewHogar, afterHogar], cartera: [viewCartera, afterCartera], mercados: [viewMercados, afterMercados], comprar: [viewComprar, afterComprar], buscador: [viewBuscador, afterBuscador], dividendos: [viewDividendos, afterDividendos], plan: [viewPlan, afterPlan] };
 function renderNav() {
