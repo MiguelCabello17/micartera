@@ -214,6 +214,13 @@ tr.click:hover td { background: var(--surface-2); }
 .msel { border: 1px solid var(--border); background: var(--surface-2); border-radius: 9px; padding: 7px 10px; font-size: 13.5px; font-weight: 500; max-width: 100%; }
 #privBtn.on { background: var(--accent-bg); color: var(--accent); border-color: transparent; }
 html.priv .topbar h1::after { content: 'Modo público'; margin-left: 8px; font-size: 11px; font-weight: 600; vertical-align: middle; padding: 2px 8px; border-radius: 99px; background: var(--accent-bg); color: var(--accent); }
+.pgroup { margin-top: 14px; } .pgt { font-size: 12px; font-weight: 650; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-3); margin-bottom: 8px; }
+.pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px 14px; align-items: end; }
+.pfield label { display: block; font-size: 12.5px; color: var(--ink-2); margin-bottom: 4px; }
+.pfield .pin { display: flex; align-items: center; gap: 6px; } .pfield .pin .u { color: var(--ink-3); font-size: 13px; min-width: 12px; }
+.pfield input { flex: 1; min-width: 0; border: 1px solid var(--border); background: var(--surface-2); border-radius: 9px; padding: 8px 10px; font-size: 14px; font-weight: 550; }
+.pfield.mod input { border-color: var(--accent); background: var(--accent-bg); }
+.pfield .small { margin-top: 3px; }
 .seg { display: inline-flex; background: var(--chip); border-radius: 9px; padding: 3px; gap: 2px; }
 .seg button { border: 0; background: transparent; padding: 5px 11px; font-size: 12.5px; border-radius: 7px; color: var(--ink-2); cursor: pointer; font-weight: 500; }
 .seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
@@ -1118,13 +1125,24 @@ function simProy(c) {
   return { rows, anual, en10: rows[120], en20: rows[240], jub: jubRow, indep, renta0: rows[0].R };
 }
 let PROY_CACHE = null;
+/* Variables del plan que puedes cambiar en la app (no tocan el Excel): se guardan en este dispositivo */
+const PROY_FIELDS = [
+  ['Tus ingresos y gastos', [['G5', 'Sueldo neto al mes (sin bonus)', '€'], ['G7', 'Bonus neto al año', '€'], ['K17', 'Subida de sueldo por encima del IPC', '%'], ['G6', 'Gasto al mes sin vivienda', '€'], ['G10', 'Parte del ahorro a fondos indexados', '%'], ['G9', 'Hucha para la casa al mes (hasta comprar)', '€']]],
+  ['Tu dinero hoy', [['G12', 'Liquidez que vas a invertir', '€'], ['G13', 'Meses para invertirla', 'n'], ['G14', 'Colchón y reserva (no se invierten)', '€']]],
+  ['Mercados', [['C5', 'Rentabilidad anual de los fondos', '%'], ['C6', 'Subida anual del precio de tus acciones', '%'], ['C15', 'Rentabilidad por dividendo de tus acciones', '%'], ['C16', 'Retención sobre dividendos', '%'], ['C8', 'Rentabilidad de la liquidez', '%'], ['C9', 'Inflación anual', '%']]],
+  ['Casa y familia', [['G8', 'Fecha de compra de la casa', 'mes'], ['K11', 'Alquiler al mes (hasta comprar)', '€'], ['K12', 'Hipoteca al mes (y devolución a tus padres)', '€'], ['K13', 'IBI, comunidad y seguros al mes', '€'], ['K14', 'Edad a la que tienes hijos', 'n'], ['K15', 'Gasto extra por hijos al mes', '€'], ['K16', 'Hasta qué edad dura ese gasto', 'n']]],
+  ['Jubilación e independencia', [['C11', 'Edad de jubilación (dejas de aportar)', 'n'], ['C12', 'Retirada anual en la jubilación (% del patrimonio)', '%'], ['C13', 'Gasto al mes que quieres cubrir (€ de hoy)', '€']]],
+];
+const proyOver = () => lsGet('mc-proy', {});
+function proyBase() { const c0 = DATA.proyIn || {}; return { ...c0, K17: isNum(c0.C10) && isNum(c0.C9) ? Math.round((c0.C10 - c0.C9) * 10000) / 10000 : 0 }; }
+function proyVars() { const b = proyBase(), o = proyOver(), c = { ...b }; for (const k in o) if (isNum(o[k])) c[k] = o[k]; c.C10 = (c.C9 || 0) + (c.K17 || 0); return c; }
 function proyLive() {
   const c0 = DATA.proyIn; if (!c0 || !isNum(c0.K5)) return { hitos: (DATA.proy || {}).hitos || [], anual: (DATA.proy || {}).anual || [], renta0: null };
   // Sin plan de pensiones: su límite y su saldo se ponen a 0 (el dinero va a los fondos indexados)
   const dia = (DATA.pf || {}).diaCompra || 5, hoy = new Date(), nb = hoy.getDate() <= dia ? new Date(hoy.getFullYear(), hoy.getMonth(), dia) : new Date(hoy.getFullYear(), hoy.getMonth() + 1, dia);
   const k6 = Date.UTC(nb.getFullYear(), nb.getMonth() + 1, 0) / 86400000 + 25569;
-  const c = { ...c0, G11: 0, C14: 0, K6: k6, K7: V.live ? V.C.valor : c0.K7 };
-  const key = JSON.stringify([c.K6, c.K7, c.K8]); if (PROY_CACHE && PROY_CACHE.key === key) return PROY_CACHE.v;
+  const c = { ...proyVars(), G11: 0, C14: 0, K6: k6, K7: V.live ? V.C.valor : c0.K7 };
+  const key = JSON.stringify([c.K6, c.K7, c.K8, proyOver()]); if (PROY_CACHE && PROY_CACHE.key === key) return PROY_CACHE.v;
   const s = simProy(c), eurN = x => nf0.format(x) + ' €';
   const v = { anual: s.anual, renta0: s.renta0, hitos: [
     { l: 'En 10 años', v: s.en10 && s.en10.Q, s: s.en10 ? `patrimonio (€ de hoy) · edad ${s.en10.C}` : '' },
@@ -2075,6 +2093,7 @@ function vFuturo() {
   if (!P) return '<div class="card">No encuentro la hoja Proyección en tu Excel.</div>';
   const hito = h => `<div class="card kpi"><div class="l">${esc(h.l)}</div><div class="v">${isNum(h.v) && h.v < 120 ? 'a los ' + nf0.format(h.v) + ' años' : eur(h.v)}</div><div class="f">${esc(h.s || '')}</div></div>`;
   return `
+  ${Object.keys(proyOver()).length ? `<div class="callout row mt" style="margin:0 0 14px"><span>✏️</span><div>Proyección con <b>${Object.keys(proyOver()).length} variable${Object.keys(proyOver()).length > 1 ? 's' : ''} cambiada${Object.keys(proyOver()).length > 1 ? 's' : ''}</b> respecto a tu Excel · <a href="#pvars">ver variables</a></div></div>` : `<div class="small" style="margin:0 0 10px"><a href="#pvars">✏️ Cambiar las variables del plan</a></div>`}
   <div class="grid g4">${P.hitos.filter(h => h.l).map(hito).join('')}</div>
   <div class="card mt"><div class="chead"><div><h2>Tu patrimonio, año a año</h2><div class="sub">Proyección de tu Plan financiero (cada diciembre). En € de hoy = descontando la inflación.</div></div>
     <div class="legend"><span><i style="background:var(--s1)"></i>Patrimonio</span><span><i style="background:var(--s3)"></i>En € de hoy</span></div></div>
@@ -2084,10 +2103,37 @@ function vFuturo() {
     ${Q ? `<div class="card"><div class="chead"><div><h2>Dividendos de los próximos 10 años</h2><div class="sub">Netos al año · cobrado real este año: ${eur(Q.real)} (${pct(Q.realPct, 0)} de lo previsto)</div></div>
       <div class="legend"><span><i style="background:var(--est)"></i>Solo lo que ya tienes</span><span><i style="background:var(--s1)"></i>Comprando y reinvirtiendo</span></div></div><div class="chart" id="prevChart"></div></div>` : ''}
   </div>
-  <div class="card mt"><div class="chead"><div><h2>Supuestos de la proyección</h2><div class="sub">Se cambian en la hoja Proyección y en el Plan financiero del Excel</div></div></div>
-    <div class="facts" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr))">${P.sup.map(s => `<div><div class="l">${esc(s.l)}</div><div class="v">${fmtVal(s.l, s.v)}</div></div>`).join('')}</div></div>`;
+  ${proyForm()}`;
+}
+function proyForm() {
+  if (!DATA.proyIn || !isNum(DATA.proyIn.K5)) return '';
+  const b = proyBase(), o = proyOver(), c = proyVars(), nCambios = Object.keys(o).filter(k => isNum(o[k])).length;
+  const val = (k, t) => { const v = c[k]; if (!isNum(v)) return ''; if (t === '%') return String(Math.round(v * 10000) / 100); if (t === 'mes') { const d = sd(v); return d.getUTCFullYear() < 1950 ? '' : d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0'); } return String(Math.round(v * 100) / 100); };
+  const exV = (k, t) => { const v = b[k]; if (!isNum(v)) return '—'; return t === '%' ? pct(v, 1) : t === 'mes' ? (sd(v).getUTCFullYear() < 1950 ? 'ya tienes casa' : fmtMonth(v)) : t === '€' ? eur(v) : nf0.format(v); };
+  const field = ([k, l, t]) => { const mod = isNum(o[k]), hide = PRIV && t === '€';
+    return `<div class="pfield ${mod ? 'mod' : ''}"><label for="pv_${k}">${esc(l)}</label><div class="pin">
+      <input id="pv_${k}" data-k="${k}" data-t="${t}" ${t === 'mes' ? 'type="month"' : 'type="number" inputmode="decimal" step="any"'} value="${hide ? '' : val(k, t)}" ${hide ? 'disabled placeholder="•••"' : ''}><span class="u">${t === '%' ? '%' : t === '€' ? '€' : t === 'n' ? '' : ''}</span></div>
+      ${mod ? `<div class="small">Excel: ${exV(k, t)} · <a href="#" data-reset="${k}">deshacer</a></div>` : ''}</div>`; };
+  return `<div class="card mt" id="pvars"><div class="chead"><div><h2>Las variables de tu plan</h2><div class="sub">Cámbialas y la proyección de arriba se recalcula al momento. Se guardan en este dispositivo; tu Excel no se toca.</div></div>
+    ${nCambios ? `<button class="btn" id="pvReset">Volver a los valores del Excel (${nCambios})</button>` : ''}</div>
+    ${PROY_FIELDS.map(([g, F]) => `<div class="pgroup"><div class="pgt">${esc(g)}</div><div class="pgrid">${F.map(field).join('')}</div></div>`).join('')}
+    <div class="small mt">La subida de sueldo total es la inflación más la subida por encima del IPC (hoy ${pct(c.C10, 1)} al año). El plan de pensiones va a 0 porque no quieres usarlo.</div></div>`;
+}
+function wireProyForm() {
+  const save = o => { lsSet('mc-proy', o); PROY_CACHE = null; render(); };
+  document.querySelectorAll('.pfield input[data-k]').forEach(inp => inp.addEventListener('change', () => {
+    const k = inp.dataset.k, t = inp.dataset.t, o = proyOver(), b = proyBase(); let v = null;
+    if (t === 'mes') { if (inp.value) { const [y, m] = inp.value.split('-').map(Number); v = Date.UTC(y, m - 1, 1) / 86400000 + 25569; } }
+    else { const x = parseFloat(String(inp.value).replace(',', '.')); if (isFinite(x)) v = t === '%' ? x / 100 : x; }
+    if (v == null || (isNum(b[k]) && Math.abs(v - b[k]) < 1e-9)) delete o[k]; else o[k] = v;
+    save(o); toast('Proyección recalculada');
+  }));
+  document.querySelectorAll('[data-reset]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); const o = proyOver(); delete o[a.dataset.reset]; save(o); }));
+  document.querySelectorAll('a[href="#pvars"]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); document.getElementById('pvars').scrollIntoView({ behavior: 'smooth', block: 'start' }); }));
+  const r = document.getElementById('pvReset'); if (r) r.onclick = () => { save({}); toast('Plan con los valores de tu Excel'); };
 }
 function afterFuturo() {
+  wireProyForm();
   const PL = DATA.proy ? proyLive() : { anual: [], hitos: [] }, A = PL.anual; if (!A.length) return;
   const extra = i => `<div style="margin-top:4px">Edad: <b>${A[i].edad}</b> · ${esc(A[i].fase || '')}</div><div>Aportas ese año: <b>${eur(A[i].aport)}</b></div><div>Dividendos netos: <b>${eur(A[i].div)}</b></div>`;
   // Marcas: independencia financiera, jubilación y compra de la casa (primer año en cada fase)
@@ -2098,7 +2144,7 @@ function afterFuturo() {
   if (iInd >= 0) vrefs.push({ i: iInd, label: '🎯 Independencia (' + indep + ' años)', color: '--s3' });
   if (iJub > 0 && iJub !== iInd) vrefs.push({ i: iJub, label: 'Jubilación', color: '--s2' });
   lineChart(document.getElementById('proyChart'), { labels: A.map(a => String(a.anio)), series: [{ name: 'Patrimonio', color: '--s1', values: A.map(a => a.pat), area: true }, { name: 'En € de hoy', color: '--s3', values: A.map(a => a.patHoy) }], height: 290, extra, vrefs });
-  const gasto = (DATA.proy.sup.find(s => /Gasto mensual objetivo/i.test(s.l)) || {}).v;
+  const gasto = isNum(proyVars().C13) ? proyVars().C13 : (DATA.proy.sup.find(s => /Gasto mensual objetivo/i.test(s.l)) || {}).v;
   lineChart(document.getElementById('rentaChart'), { labels: A.map(a => String(a.anio)), series: [{ name: 'Renta/mes (€ de hoy)', color: '--s1', values: A.map(a => a.renta), area: true }], refs: [{ v: gasto, label: 'Tu gasto ' + eur(gasto), color: '--s2' }], vrefs: iInd >= 0 ? [{ i: iInd, label: '🎯 ' + indep + ' años', color: '--s3' }] : [], height: 220, extra: i => `<div>Edad: <b>${A[i].edad}</b></div>` });
   const Q = DATA.prev; if (Q && document.getElementById('prevChart')) {
     const row = re => (Q.filas.find(f => re.test(f.l)) || { v: [] }).v;
