@@ -752,6 +752,8 @@ const MES_N = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', '
 // hojas de los dos últimos meses (mes en curso y el anterior) para el desglose del mes
 function gMonthSheets() { const d = new Date(), out = []; for (let k = 0; k < 2; k++) { const x = new Date(d.getFullYear(), d.getMonth() - k, 1); out.push({ name: MES_N[x.getMonth()] + x.getFullYear(), label: MES_N[x.getMonth()].charAt(0) + MES_N[x.getMonth()].slice(1).toLowerCase() + ' ' + x.getFullYear(), y: x.getFullYear(), m: x.getMonth() }); } return out; }
 const G_SHEETS = () => [...G_BASE, ...gMonthSheets().map(m => m.name)];
+// Versión del lector: si la app aprende a leer algo nuevo del Excel, se vuelve a descargar aunque el archivo no haya cambiado
+const G_VER = 2, C_VER = 1;
 function parseGastos(wb) {
   const aoa = name => { const k = wb.SheetNames.find(n => norm(n) === norm(name)); return k ? XLSX.utils.sheet_to_json(fixRef(wb.Sheets[k]), { header: 1, raw: true, defval: null, blankrows: true }) : null; };
   const A = aoa('PANEL'), PT = aoa('PATRIMONIO'), RA = aoa('RESUMEN ANUAL'), CU = aoa('CUENTAS'), TP = aoa('TOPES');
@@ -846,7 +848,7 @@ async function gastosCheck(force) {
   const m = await (await fetch(gUrl(true))).json();
   if (m.error) throw new Error(/No encuentro/.test(m.error) ? 'Sube ' + G_FILE + ' a tu carpeta «Mi Cartera» de Google Drive' : m.error);
   if (m.name !== G_FILE) throw new Error('Actualiza el script de Google: pega la versión nueva de google-drive.gs y haz Implementar › Gestionar implementaciones › ✏️ › Nueva versión');
-  if (!force && GASTOS && GMETA && GMETA.src === 'drive' && GMETA.mod === m.modified) { if (GERR) { GERR = ''; softRender(); } return; }
+  if (!force && GASTOS && GASTOS.ver === G_VER && GMETA && GMETA.src === 'drive' && GMETA.mod === m.modified) { if (GERR) { GERR = ''; softRender(); } return; }
   GLOADING = true;
   try {
     const d = await (await fetch(gUrl(false))).json(); if (d.error) throw new Error(d.error);
@@ -860,7 +862,7 @@ async function loadGastos(buf, meta) {
   await new Promise(r => setTimeout(r, 20));
   const wb = XLSX.read(buf, { type: 'array', sheets: G_SHEETS(), cellFormula: false, cellHTML: false, cellStyles: false, cellDates: false });
   const first = !GASTOS;
-  GASTOS = parseGastos(wb); GMETA = meta; GERR = '';
+  GASTOS = parseGastos(wb); GASTOS.ver = G_VER; GMETA = meta; GERR = '';
   idb.set('gastos', { GASTOS, GMETA });
   if (DATA) softRender();
   if (!first && meta.src === 'drive') toast('Gastos actualizados con tu último Excel');
@@ -875,7 +877,7 @@ async function casaCheck(force) {
   const m = await (await fetch(cUrl(true))).json();
   if (m.error) throw new Error(/desconocido/i.test(m.error) ? 'Actualiza el script de Google (google-drive.gs) para que también lea «' + C_FILE + '»' : /No encuentro/.test(m.error) ? 'Sube ' + C_FILE + ' a tu carpeta «Mi Cartera» de Google Drive' : m.error);
   if (m.name !== C_FILE) throw new Error('Actualiza el script de Google (google-drive.gs) para que también lea «' + C_FILE + '»');
-  if (!force && CASA && CMETA && CMETA.src === 'drive' && CMETA.mod === m.modified) { if (CERR) { CERR = ''; softRender(); } return; }
+  if (!force && CASA && CASA.ver === C_VER && CMETA && CMETA.src === 'drive' && CMETA.mod === m.modified) { if (CERR) { CERR = ''; softRender(); } return; }
   CLOADING = true;
   try {
     const d = await (await fetch(cUrl(false))).json(); if (d.error) throw new Error(d.error);
@@ -889,7 +891,7 @@ async function loadCasa(buf, meta) {
   await new Promise(r => setTimeout(r, 20));
   const wb = XLSX.read(buf, { type: 'array', sheets: C_SHEETS, cellFormula: false, cellHTML: false, cellStyles: false, cellDates: false });
   const first = !CASA;
-  CASA = parseCasa(wb); CMETA = meta; CERR = '';
+  CASA = parseCasa(wb); CASA.ver = C_VER; CMETA = meta; CERR = '';
   idb.set('casa', { CASA, CMETA });
   if (DATA) softRender();
   if (!first && meta.src === 'drive') toast('Hogar actualizado con tu último Excel');
