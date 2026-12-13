@@ -788,7 +788,7 @@ function startDrive() {
 
 /* ================= Excel de gastos (GASTOS_MIGUEL.xlsx): patrimonio por cuenta y gasto frente al presupuesto ================= */
 let GASTOS = null, GMETA = null, GERR = '', GLOADING = false;
-const G_FILE = 'GASTOS_MIGUEL.xlsx', G_BASE = ['PANEL', 'PATRIMONIO', 'RESUMEN ANUAL', 'CUENTAS', 'TOPES'];
+let G_FILE = 'GASTOS_MIGUEL.xlsx'; const G_BASE = ['PANEL', 'PATRIMONIO', 'RESUMEN ANUAL', 'CUENTAS', 'TOPES'];
 const MES_N = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
 // hojas de los dos últimos meses (mes en curso y el anterior) para el desglose del mes
 function gMonthSheets() { const d = new Date(), out = []; for (let k = 0; k < 12; k++) { const x = new Date(d.getFullYear(), d.getMonth() - k, 1); out.push({ name: MES_N[x.getMonth()] + x.getFullYear(), label: MES_N[x.getMonth()].charAt(0) + MES_N[x.getMonth()].slice(1).toLowerCase() + ' ' + x.getFullYear(), y: x.getFullYear(), m: x.getMonth() }); } return out; }
@@ -888,7 +888,8 @@ async function gastosCheck(force) {
   if (!CONN.drive || !CONN.key) return;
   const m = await (await fetch(gUrl(true))).json();
   if (m.error) throw new Error(/No encuentro/.test(m.error) ? 'Sube ' + G_FILE + ' a tu carpeta «Mi Cartera» de Google Drive' : m.error);
-  if (m.name !== G_FILE) throw new Error('Actualiza el script de Google: pega la versión nueva de google-drive.gs y haz Implementar › Gestionar implementaciones › ✏️ › Nueva versión');
+  if (!/^GASTOS_.+\.xlsx$/i.test(m.name || '')) throw new Error('Actualiza el script de Google: pega la versión nueva de google-drive.gs y haz Implementar › Gestionar implementaciones › ✏️ › Nueva versión');
+  G_FILE = m.name;
   if (!force && GASTOS && GASTOS.ver === G_VER && GMETA && GMETA.src === 'drive' && GMETA.mod === m.modified) { if (GERR) { GERR = ''; softRender(); } return; }
   GLOADING = true;
   try {
