@@ -513,6 +513,11 @@ function parseWorkbook(wb) {
     X.cand = rc ? table(ws, rc, 'B', 'M', 'Ticker').map(o => ({ tk: o['Ticker'], emp: o['Empresa'], mercado: o['Mercado'], sector: o['Sector'], precio: o['Precio vivo'], entrada: o['Entrada'], dist: o['Distancia'], rent: o['Rentab. viva'], senal: o['Señal'], que: o['Qué hacer'], puntos: o['Puntos'] })) : [];
     const rf = findRow(ws, 'B', 'Fecha', 30, 100);
     if (rf) for (let r = rf + 1; r < rf + 15; r++) { const f = n('B' + r); if (!isNum(f)) break; X.cal.push({ f, fondos: n('C' + r), acc: n('D' + r), pension: n('E' + r), liq: n('F' + r), total: n('G' + r), que: g('H' + r) }); }
+    X.plan = []; X.planNota = '';
+    const rp = findRow(ws, 'B', 'Cuándo', 50, 140);
+    if (rp) { X.planTit = g('B' + (rp - 1));
+      for (let r = rp + 1; r < rp + 20; r++) { const f = n('B' + r); if (!isNum(f)) break; X.plan.push({ f, emp: g('C' + r), imp: n('D' + r), precio: n('E' + r), entrada: n('F' + r), ver: g('G' + r), why: g('H' + r) }); }
+      for (let r = rp + 1; r < rp + 25; r++) { const t = g('B' + r); if (typeof t === 'string' && t.startsWith('Reglas')) { X.planNota = t; break; } } }
   }
   // Panel mercados
   { const ws = sheet('Panel mercados'), g = G(ws), n = N(ws);
@@ -835,12 +840,12 @@ function parseGastos(wb) {
   if (pAt) {
     const [r, c] = pAt, H = PT[r], col = name => H.findIndex((x, j) => j > c && txt(x) === norm(name)), iTot = col('Total');
     for (let j = c + 1; j < iTot; j++) { const n = String(H[j] || '').trim(); if (n && !/libre/i.test(n)) G.cuentas.push({ n, j, ...(tipos[norm(n)] || { tipo: '', nota: '' }) }); }
-    const iInv = col('Invertido'), iLiq = col('Líquido'), iDeb = col('Me deben (neto)'), iTcd = col('Total con deudas'), iVar = col('Variación');
+    const iInv = col('Invertido'), iLiq = col('Líquido'), iDeb = col('Me deben (neto)'), iTcd = col('Total con deudas'), iVar = col('Variación'), iMer = col('Patrimonio a mercado'), iPlv = col('Plusvalía latente (bolsa)');
     const now = new Date(), lim = Math.floor(Date.UTC(now.getFullYear(), now.getMonth(), 1) / 86400000) + 25569;
     for (let i = r + 1; i < PT.length; i++) {
       const row = PT[i] || [], f = row[c]; if (!isNum(f)) { if (G.pat.length) break; continue; }
       if (f > lim) break;
-      G.pat.push({ f, saldos: G.cuentas.map(a => isNum(row[a.j]) ? row[a.j] : 0), total: row[iTot], inv: row[iInv], liq: row[iLiq], deben: row[iDeb], tcd: row[iTcd], vari: row[iVar] });
+      G.pat.push({ f, saldos: G.cuentas.map(a => isNum(row[a.j]) ? row[a.j] : 0), total: row[iTot], inv: row[iInv], liq: row[iLiq], deben: row[iDeb], tcd: row[iTcd], vari: row[iVar], mer: iMer > 0 && isNum(row[iMer]) && isNum(row[iPlv]) ? row[iMer] : null, plv: iPlv > 0 && isNum(row[iPlv]) ? row[iPlv] : null });
     }
   }
   G.cuentas = G.cuentas.map(({ j, ...a }) => a);
@@ -1953,6 +1958,10 @@ function viewComprar() {
       <td class="n"><span class="${c.dist <= 0 ? 'up' : ''}" style="font-weight:600">${pctS(c.dist)}</span></td><td class="n">${pct(c.rent)}</td><td class="n"><b>${num(c.puntos, 1)}</b></td><td>${verdictPill(c.que)}</td></tr>`; }).join('')}
     </tbody></table></div>
   </div>
+  ${(DATA.prox.plan || []).length ? `<div class="card flush mt"><div class="chead"><div><h2>Plan de compras de acciones</h2><div class="sub">${esc(DATA.prox.planTit || '')}</div></div></div>
+    <div class="tbl"><table><thead><tr><th>Cuándo</th><th>Empresa</th><th class="n">Importe</th><th class="n">Precio hoy</th><th class="n">Entrada</th><th>Hoy</th><th>Por qué y qué vigilar</th></tr></thead><tbody>
+    ${DATA.prox.plan.map(p => `<tr><td>${fmtMonth(p.f)}</td><td><b>${esc(p.emp || '')}</b></td><td class="n">${isNum(p.imp) ? eur(p.imp) : '—'}</td><td class="n">${isNum(p.precio) ? p.precio.toLocaleString('es-ES', { maximumFractionDigits: 2 }) : '—'}</td><td class="n">${isNum(p.entrada) ? p.entrada.toLocaleString('es-ES', { maximumFractionDigits: 2 }) : '—'}</td><td>${esc(p.ver || '')}</td><td style="white-space:normal;min-width:260px">${esc(p.why || '')}</td></tr>`).join('')}
+    </tbody></table></div>${DATA.prox.planNota ? `<div style="padding:14px 20px"><div class="callout">${esc(DATA.prox.planNota)}</div></div>` : ''}</div>` : ''}
   <div class="card mt"><div class="chead"><div><h2>Calendario de aportaciones · 12 meses</h2><div class="sub">Pasa el ratón por cada mes para ver qué toca</div></div>
     <div class="legend"><span><i style="background:var(--s1)"></i>Fondos</span><span><i style="background:var(--s2)"></i>Acciones</span><span><i style="background:var(--s4)"></i>Liquidez</span></div></div>
     <div class="chart" id="calChart"></div>
@@ -2342,7 +2351,7 @@ function viewGastos() {
   ${M ? `<div class="grid g3 mt">
     <div class="card span2"><div class="chead"><div><h2>Evolución de tu patrimonio</h2><div class="sub">Saldo de cierre de cada mes, con lo que tienes invertido y lo que tienes líquido</div></div>
       <div class="seg" id="gRng">${[['1a', '1 año'], ['3a', '3 años'], ['todo', 'Todo']].map(([k, l]) => `<button data-v="${k}" aria-pressed="${rng === k}">${l}</button>`).join('')}</div></div>
-      <div class="legend" style="margin-bottom:8px"><span><i style="background:var(--s1)"></i>Total</span><span><i style="background:var(--s3)"></i>Invertido</span><span><i style="background:var(--s2)"></i>Líquido</span></div>
+      <div class="legend" style="margin-bottom:8px"><span><i style="background:var(--s1)"></i>Total (a coste)</span>${G.pat.some(p => isNum(p.mer)) ? '<span><i style="background:var(--s4)"></i>A valor de mercado</span>' : ''}<span><i style="background:var(--s3)"></i>Invertido</span><span><i style="background:var(--s2)"></i>Líquido</span></div>
       <div class="chart" id="gPat"></div></div>
     <div class="card"><div class="chead"><div><h2>Dónde está tu dinero</h2><div class="sub">Saldo por cuenta</div></div></div><div id="gAcc">${donut(accPos, { label: 'En cuentas' })}</div></div>
   </div>` : ''}
@@ -2402,7 +2411,7 @@ function afterGastos() {
   wireDonut($('gAcc'), accPos);
   if ($('gPat')) {
     const n = { '1a': 13, '3a': 37, todo: 9999 }[UI.gRange || '3a'], P = G.pat.slice(-n);
-    lineChart($('gPat'), { labels: P.map(p => fmtMonth(p.f)), height: 250, series: [{ name: 'Total', color: '--s1', values: P.map(p => p.tcd ?? p.total), area: true }, { name: 'Invertido', color: '--s3', values: P.map(p => p.inv) }, { name: 'Líquido', color: '--s2', values: P.map(p => p.liq) }], tipTitle: i => fmtDate(P[i].f).replace(/^1 /, ''), extra: i => isNum(P[i].vari) ? `<div style="margin-top:4px">Variación del mes: <b class="${cls(P[i].vari)}">${eurS(P[i].vari)}</b></div>` : '' });
+    lineChart($('gPat'), { labels: P.map(p => fmtMonth(p.f)), height: 250, series: [{ name: 'Total', color: '--s1', values: P.map(p => p.tcd ?? p.total), area: true }, ...(P.some(p => isNum(p.mer)) ? [{ name: 'A mercado', color: '--s4', values: P.map(p => isNum(p.mer) ? p.mer : null) }] : []), { name: 'Invertido', color: '--s3', values: P.map(p => p.inv) }, { name: 'Líquido', color: '--s2', values: P.map(p => p.liq) }], tipTitle: i => fmtDate(P[i].f).replace(/^1 /, ''), extra: i => isNum(P[i].vari) ? `<div style="margin-top:4px">Variación del mes: <b class="${cls(P[i].vari)}">${eurS(P[i].vari)}</b></div>` : '' });
   }
   const now = new Date();
   barChart($('gMes'), { labels: G.mes.map(m => m.m), series: [{ name: G.anio ? String(G.anio) : 'Gasto', color: '--s1', values: G.mes.map(m => m.gasto) }, { name: 'Año anterior', color: '--est', values: G.mes.map(m => m.ant) }], refs: [{ v: (G.mes[0] || {}).pres, label: 'Presupuesto ' + eur((G.mes[0] || {}).pres), color: '--s2' }], highlight: G.anio === now.getFullYear() ? now.getMonth() : -1,
