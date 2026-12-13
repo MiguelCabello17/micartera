@@ -569,7 +569,7 @@ function parseWorkbook(wb) {
     for (let r = 5; r <= 17; r++) { const l = g('B' + r), v = n('C' + r); if (l && v != null) P.sup.push({ l, v }); }
     for (let r = 5; r <= 20; r++) { const l = g('I' + r), v = n('K' + r); if (l && v != null && !/Fecha|Primer mes/i.test(l)) P.sup.push({ l, v }); }
     P.nota = g('B17');
-    for (let r = 6; r < 120; r++) { const a = n('T' + r); if (!isNum(a)) break; P.anual.push({ anio: a, edad: n('U' + r), fase: g('V' + r), aport: n('W' + r), pat: n('X' + r), patHoy: n('Y' + r), renta: n('Z' + r), div: n('AA' + r), gasto: n('AB' + r) }); } });
+    for (let r = 6; r < 120; r++) { const a = n('T' + r); if (!isNum(a)) break; P.anual.push({ anio: a, edad: n('U' + r), fase: g('V' + r), aport: n('W' + r), pat: n('X' + r), patHoy: n('Y' + r), renta: n('Z' + r), div: n('AA' + r), gasto: n('AB' + r), conCasa: n('AC' + r) }); } });
   // Plan financiero: reparto del ahorro, pasos, vivienda y pareja
   opt(() => { const ws = sheet('Plan financiero'), g = G(ws), n = N(ws);
     const F = D.planf = { reparto: [], pasos: [], hip: [], viv: [], pareja: [], vivTxt: g('F70'), parejaTxt: g('F100'), colchon: n('C16'), reserva: n('C18'), libre: n('C19') };
@@ -602,6 +602,9 @@ function parseWorkbook(wb) {
     ['C5', 'C6', 'C7', 'C8', 'C9', 'C10', 'C11', 'C12', 'C13', 'C14', 'C15', 'C16', 'G5', 'G6', 'G7', 'G8', 'G9', 'G10', 'G11', 'G12', 'G13', 'G14', 'K5', 'K6', 'K7', 'K8', 'K11', 'K12', 'K13', 'K14', 'K15', 'K16', 'K18', 'K19', 'K20', 'M5', 'P5', 'M9', 'P9'].forEach(a => c[a] = n(a));
     // Años de hipoteca y devolución a la familia viven ahora en G15:G17 («Del Plan financiero»)
     if (typeof n('G15') === 'number') { c.K18 = n('G15'); c.K19 = n('G16'); c.K20 = n('G17'); }
+    // La casa dentro del patrimonio: revalorización (C17) y datos de la compra del Plan financiero
+    if (typeof n('C17') === 'number') c.C17 = n('C17');
+    try { const p = N(sheet('Plan financiero')), pg = G(sheet('Plan financiero')); c.casa = { quiere: pg('C46'), parte: p('C68'), fin: p('C48'), tin: p('C50') }; } catch (e) {}
     D.proyIn = c; });
   // Parámetros del Plan financiero que usan el Panel mercados y los Objetivos
   opt(() => { const ws = sheet('Plan financiero'), n = N(ws), g = G(ws);
@@ -1128,13 +1131,21 @@ function simProy(c) {
     const S = K * c.C15 / 12 * (1 - c.C16);
     J = J * Math.pow(1 + c.C5, 1 / 12) * w + F + I; K = (K * Math.pow(1 + c.C6, 1 / 12) + S) * w + Gq; L = L * Math.pow(1 + c.C7, 1 / 12) * w + H; Mq = Mq * Math.pow(1 + c.C8, 1 / 12) - I; Pq += F + Gq + H;
     const N = J + K + L, O = N + Mq + (c.G14 || 0), dfl = Math.pow(1 + c.C9, n / 12);
-    rows.push({ n, B, C, D, E, F, G: Gq, H, S, J, K, L, M: Mq, N, O, P: Pq, Q: O / dfl, R: N * c.C12 / 12 / dfl, AE: gastoM });
+    // Tu parte de la casa (se revaloriza) − hipoteca pendiente − préstamo familiar pendiente
+    let AF = 0; const cs = c.casa;
+    if (cs && cs.quiere === 'Sí' && isNum(cs.parte) && B >= casaD) {
+      const k = (B.getFullYear() - casaD.getFullYear()) * 12 + B.getMonth() - casaD.getMonth(), i = (cs.tin || 0) / 12, P0 = cs.parte * (cs.fin || 0), f = Math.pow(1 + i, k);
+      const sal = k >= 12 * (c.K18 || 30) ? 0 : Math.max(0, i ? P0 * f - c.K12 * (f - 1) / i : P0 - c.K12 * k);
+      const fam = k >= 12 * (c.K20 || 0) ? 0 : Math.max(0, (c.K19 || 0) * (12 * (c.K20 || 0) - k));
+      AF = cs.parte * Math.pow(1 + (isNum(c.C17) ? c.C17 : c.C9), (B - casaD) / 864e5 / 365.25) - sal - fam;
+    }
+    rows.push({ n, B, C, D, E, F, G: Gq, H, S, J, K, L, M: Mq, N, O, P: Pq, Q: O / dfl, R: N * c.C12 / 12 / dfl, AE: gastoM, AF, AG: (O + AF) / dfl });
   }
   const anual = [];
   for (let yy = 0; yy < 50; yy++) {
     const r = rows[1 + 12 * yy]; if (!r) break;
     const span = yy === 0 ? [rows[1]] : rows.slice(12 * yy - 10, 12 * yy + 2);
-    anual.push({ anio: r.B.getFullYear(), edad: r.C, fase: r.D, aport: span.reduce((a, x) => a + x.F + x.G + x.H, 0), pat: r.O, patHoy: r.Q, renta: r.R, div: span.reduce((a, x) => a + x.S, 0), gasto: span.reduce((a, x) => a + x.AE, 0) });
+    anual.push({ anio: r.B.getFullYear(), edad: r.C, fase: r.D, aport: span.reduce((a, x) => a + x.F + x.G + x.H, 0), pat: r.O, patHoy: r.Q, conCasa: r.AG, renta: r.R, div: span.reduce((a, x) => a + x.S, 0), gasto: span.reduce((a, x) => a + x.AE, 0) });
   }
   const jubRow = rows.find(r => r.n > 0 && r.C === c.C11), indep = rows.find(r => r.n > 0 && r.R >= c.C13);
   // Hitos de dividendos: cubren el gasto, igualan lo que aportas, o las dos cosas a la vez
@@ -1153,7 +1164,7 @@ const PROY_FIELDS = [
   ['Tus ingresos y gastos', [['G5', 'Sueldo neto al mes (sin bonus)', '€'], ['G7', 'Bonus neto al año (sale de tu bruto)', '€'], ['K17', 'Subida de sueldo por encima del IPC', '%'], ['G6', 'Gasto al mes sin vivienda', '€'], ['G10', 'Parte del ahorro a fondos indexados', '%'], ['G9', 'Hucha para la casa al mes (hasta comprar)', '€']]],
   ['Tu dinero hoy', [['G12', 'Liquidez que vas a invertir', '€'], ['G13', 'Meses para invertirla', 'n'], ['G14', 'Colchón y reserva (no se invierten)', '€']]],
   ['Mercados', [['C5', 'Rentabilidad anual de los fondos', '%'], ['C6', 'Crecimiento anual del dividendo (y del precio)', '%'], ['C15', 'Rentabilidad por dividendo de tus acciones', '%'], ['C16', 'Retención sobre dividendos', '%'], ['C8', 'Rentabilidad de la liquidez', '%'], ['C9', 'Inflación anual', '%']]],
-  ['Casa y familia', [['G8', 'Fecha de compra de la casa', 'mes'], ['K11', 'Alquiler al mes (hasta comprar)', '€'], ['K12', 'Cuota de la hipoteca al mes (tu parte)', '€'], ['K18', 'Años de hipoteca', 'n'], ['K19', 'Devolución a tu familia al mes', '€'], ['K20', 'Años devolviendo a tu familia', 'n'], ['K13', 'IBI, comunidad y seguros al mes', '€'], ['K14', 'Edad a la que tienes hijos', 'n'], ['K15', 'Gasto extra por hijos al mes', '€'], ['K16', 'Hasta qué edad dura ese gasto', 'n']]],
+  ['Casa y familia', [['G8', 'Fecha de compra de la casa', 'mes'], ['K11', 'Alquiler al mes (hasta comprar)', '€'], ['K12', 'Cuota de la hipoteca al mes (tu parte)', '€'], ['K18', 'Años de hipoteca', 'n'], ['C17', 'Revalorización anual de la casa', '%'], ['K19', 'Devolución a tu familia al mes', '€'], ['K20', 'Años devolviendo a tu familia', 'n'], ['K13', 'IBI, comunidad y seguros al mes', '€'], ['K14', 'Edad a la que tienes hijos', 'n'], ['K15', 'Gasto extra por hijos al mes', '€'], ['K16', 'Hasta qué edad dura ese gasto', 'n']]],
   ['Jubilación e independencia', [['C11', 'Edad de jubilación (dejas de aportar)', 'n'], ['C12', 'Retirada anual en la jubilación (% del patrimonio)', '%'], ['C13', 'Gasto al mes que quieres cubrir (€ de hoy)', '€']]],
 ];
 const proyOver = () => lsGet('mc-proy', {});
@@ -1168,9 +1179,9 @@ function proyLive() {
   const key = JSON.stringify([c.K6, c.K7, c.K8, proyOver()]); if (PROY_CACHE && PROY_CACHE.key === key) return PROY_CACHE.v;
   const s = simProy(c), eurN = x => nf0.format(x) + ' €';
   const v = { anual: s.anual, renta0: s.renta0, hitos: [
-    { l: 'En 10 años', v: s.en10 && s.en10.Q, s: s.en10 ? `patrimonio (€ de hoy) · edad ${s.en10.C}` : '' },
-    { l: 'En 20 años', v: s.en20 && s.en20.Q, s: s.en20 ? `patrimonio (€ de hoy) · edad ${s.en20.C}` : '' },
-    { l: 'Al jubilarte', v: s.jub ? s.jub.Q : null, s: s.jub ? `a los ${c.C11} años · renta ${eurN(s.jub.R)}/mes` : '' },
+    { l: 'En 10 años', v: s.en10 && s.en10.Q, s: s.en10 ? `patrimonio (€ de hoy) · edad ${s.en10.C}${s.en10.AF ? ' · con la casa ' + eurN(s.en10.AG) : ''}` : '' },
+    { l: 'En 20 años', v: s.en20 && s.en20.Q, s: s.en20 ? `patrimonio (€ de hoy) · edad ${s.en20.C}${s.en20.AF ? ' · con la casa ' + eurN(s.en20.AG) : ''}` : '' },
+    { l: 'Al jubilarte', v: s.jub ? s.jub.Q : null, s: s.jub ? `a los ${c.C11} años · renta ${eurN(s.jub.R)}/mes${s.jub.AF ? ' · con la casa ' + eurN(s.jub.AG) : ''}` : '' },
     { l: 'Independencia financiera', v: s.indep ? s.indep.C : null, s: `renta ≥ ${eurN(c.C13)}/mes de gasto` }, ...s.divHitos ] };
   PROY_CACHE = { key, v }; return v;
 }
@@ -2128,7 +2139,7 @@ function vFuturo() {
   <div class="grid g4">${P.hitos.filter(h => h.l).map(hito).join('')}</div>
   ${(() => { const c = proyVars(); return isNum(c.C6) && isNum(c.C15) ? `<div class="small mt">Acciones: el dividendo por acción crece un ${pct(c.C6, 1)} al año y el precio lo mismo, así que no se cuenta dos veces. Rentabilidad total de tus acciones ≈ ${pct(c.C6 + c.C15 * (1 - (c.C16 || 0)), 1)} (precio + dividendo neto reinvertido).</div>` : ''; })()}
   <div class="card mt"><div class="chead"><div><h2>Tu patrimonio, año a año</h2><div class="sub">Proyección de tu Plan financiero (cada diciembre). En € de hoy = descontando la inflación.</div></div>
-    <div class="legend"><span><i style="background:var(--s1)"></i>Patrimonio</span><span><i style="background:var(--s3)"></i>En € de hoy</span></div></div>
+    <div class="legend"><span><i style="background:var(--s1)"></i>Patrimonio</span><span><i style="background:var(--s3)"></i>En € de hoy</span><span><i style="background:var(--s4)"></i>Con la casa (€ de hoy)</span></div></div>
     <div class="chart" id="proyChart"></div></div>
   <div class="grid g2 mt">
     <div class="card"><div class="chead"><div><h2>Renta que te daría tu patrimonio</h2><div class="sub">Al mes, en € de hoy, frente a tu gasto objetivo</div></div></div><div class="chart" id="rentaChart"></div></div>
@@ -2175,7 +2186,7 @@ function afterFuturo() {
   if (iCasa > 0) vrefs.push({ i: iCasa, label: '🏠 Casa', color: '--ink-3' });
   if (iInd >= 0) vrefs.push({ i: iInd, label: '🎯 Independencia (' + indep + ' años)', color: '--s3' });
   if (iJub > 0 && iJub !== iInd) vrefs.push({ i: iJub, label: 'Jubilación', color: '--s2' });
-  lineChart(document.getElementById('proyChart'), { labels: A.map(a => String(a.anio)), series: [{ name: 'Patrimonio', color: '--s1', values: A.map(a => a.pat), area: true }, { name: 'En € de hoy', color: '--s3', values: A.map(a => a.patHoy) }], height: 290, extra, vrefs });
+  lineChart(document.getElementById('proyChart'), { labels: A.map(a => String(a.anio)), series: [{ name: 'Patrimonio', color: '--s1', values: A.map(a => a.pat), area: true }, { name: 'En € de hoy', color: '--s3', values: A.map(a => a.patHoy) }, ...(A.some(a => isNum(a.conCasa) && a.conCasa !== a.patHoy) ? [{ name: 'Con la casa (€ de hoy)', color: '--s4', values: A.map(a => isNum(a.conCasa) ? a.conCasa : null) }] : [])], height: 290, extra, vrefs });
   const gasto = isNum(proyVars().C13) ? proyVars().C13 : (DATA.proy.sup.find(s => /Gasto mensual objetivo/i.test(s.l)) || {}).v;
   lineChart(document.getElementById('rentaChart'), { labels: A.map(a => String(a.anio)), series: [{ name: 'Renta/mes (€ de hoy)', color: '--s1', values: A.map(a => a.renta), area: true }], refs: [{ v: gasto, label: 'Tu gasto ' + eur(gasto), color: '--s2' }], vrefs: iInd >= 0 ? [{ i: iInd, label: '🎯 ' + indep + ' años', color: '--s3' }] : [], height: 220, extra: i => `<div>Edad: <b>${A[i].edad}</b></div>` });
   const Q = DATA.prev; if (Q && document.getElementById('prevChart')) {
