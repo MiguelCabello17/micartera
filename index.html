@@ -572,7 +572,8 @@ function parseWorkbook(wb) {
     for (let r = 13; r <= 60; r++) { const k = n('F' + r), t = g('G' + r); if (isNum(k) && typeof t === 'string' && t.length > 30) F.pasos.push({ k, t }); }
     for (let r = 22; r <= 30; r++) { const l = g('B' + r), v = n('C' + r); if (l && v != null) F.hip.push({ l, v }); }
     for (let r = 56; r <= 69; r++) { const l = g('G' + r); if (l) F.viv.push({ l, a: g('H' + r), b: g('I' + r) }); }
-    for (let r = 84; r <= 99; r++) { const l = g('G' + r); if (l && l !== 'JUNTOS') F.pareja.push({ l, a: g('H' + r), b: g('I' + r) }); }
+    for (let r = 84; r <= 102; r++) { const l = g('G' + r); if (l && l !== 'JUNTOS') F.pareja.push({ l, a: g('H' + r), b: g('I' + r) }); }
+    for (let r = 98; r <= 104; r++) { const t = g('F' + r); if (typeof t === 'string' && t.startsWith('Lectura')) { F.parejaTxt = t; break; } }
     const blk = (r0, r1) => { const o = []; for (let r = r0; r <= r1; r++) { const l = g('B' + r), v = g('C' + r); if (l && v != null && v !== '') o.push({ l, v, aviso: g('D' + r) || '' }); } return o; };
     F.irpf = blk(106, 111); F.irpfTxt = g('F106'); F.compra = blk(114, 128); F.compraTxt = g('F114'); F.hipSel = blk(131, 140); F.hipTxt = g('F131');
     F.bancos = []; for (let r = 147; r <= 160; r++) { const nm = g('B' + r); if (!nm || /^Fuente|PRÉSTAMO/i.test(nm)) break; F.bancos.push({ nm, fb: n('C' + r), fs: n('D' + r), req: g('G' + r), vb: n('H' + r), vs: n('I' + r), mb: n('J' + r), ma: n('L' + r), mdb: n('M' + r), tae: g('O' + r), fin: g('P' + r) }); }
@@ -594,6 +595,8 @@ function parseWorkbook(wb) {
   // Entradas de la Proyección (para recalcularla en la app con el valor de hoy)
   opt(() => { const n = N(sheet('Proyección')), c = {};
     ['C5', 'C6', 'C7', 'C8', 'C9', 'C10', 'C11', 'C12', 'C13', 'C14', 'C15', 'C16', 'G5', 'G6', 'G7', 'G8', 'G9', 'G10', 'G11', 'G12', 'G13', 'G14', 'K5', 'K6', 'K7', 'K8', 'K11', 'K12', 'K13', 'K14', 'K15', 'K16', 'K18', 'K19', 'K20', 'M5', 'P5', 'M9', 'P9'].forEach(a => c[a] = n(a));
+    // Años de hipoteca y devolución a la familia viven ahora en G15:G17 («Del Plan financiero»)
+    if (typeof n('G15') === 'number') { c.K18 = n('G15'); c.K19 = n('G16'); c.K20 = n('G17'); }
     D.proyIn = c; });
   // Parámetros del Plan financiero que usan el Panel mercados y los Objetivos
   opt(() => { const ws = sheet('Plan financiero'), n = N(ws), g = G(ws);
