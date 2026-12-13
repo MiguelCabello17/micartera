@@ -632,7 +632,7 @@ function parseWorkbook(wb) {
 const idb = (() => {
   let p; const open = () => p || (p = new Promise((res, rej) => { const r = indexedDB.open('micartera', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }));
   const run = (mode, fn) => open().then(db => new Promise((res, rej) => { const t = db.transaction('kv', mode), q = fn(t.objectStore('kv')); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }));
-  return { get: k => run('readonly', s => s.get(k)).catch(() => null), set: (k, v) => run('readwrite', s => s.put(v, k)).catch(() => null) };
+  return { get: k => run('readonly', s => s.get(k)).catch(() => null), set: (k, v) => run('readwrite', s => s.put(v, k)).catch(() => null), clear: () => run('readwrite', s => s.clear()).catch(() => null) };
 })();
 let DATA = null, META = null, HANDLE = null, POLL = null, SEGMAP = {};
 const UI = { tab: 'resumen', ficha: null, sort: { k: 'valor', d: -1 }, q: { text: '', lista: '', mercado: '', sector: '', ver: '', calidad: false, cartera: false, sort: 'puntos' }, bsort: { k: 'Puntos de compra', d: -1 }, mkTab: 'fondos' };
@@ -2456,6 +2456,8 @@ function renderAjustes() {
       <div id="cLockMsg"></div><button class="btn mt" id="cLock">${localStorage.getItem(LOCK_KEY) ? 'Quitar el bloqueo' : 'Activar el bloqueo'}</button></div>
     <div class="card mt"><h2 style="margin:0;font-size:15px">3 · Alertas al instante en este dispositivo</h2><div class="small">Te llegan aunque la app esté cerrada: empresas que bajan de su precio de entrada, movimientos fuertes de tus acciones o de tu cartera, y los recordatorios de tu plan a su hora.</div>
       <div id="cPushMsg"></div><div style="display:flex;gap:8px;flex-wrap:wrap" class="mt"><button class="btn primary" id="cPush">Activar alertas</button><button class="btn" id="cPushTest">Enviar una prueba</button></div></div>
+    <div class="card mt"><h2 style="margin:0;font-size:15px">🚪 Desconectar este dispositivo</h2><div class="small">Borra de este dispositivo tu clave, las conexiones, las alertas y los datos de tus Excel. Tus Excel siguen intactos en tu ordenador y en Drive. Úsalo antes de dejar el móvil o el PC a otra persona; para volver, pega otra vez tu clave y las URL.</div>
+      <button class="btn mt" id="cOff" style="color:var(--down)">Desconectar y borrar los datos de este dispositivo</button></div>
   </div>`;
   const $ = id => document.getElementById(id);
   const msg = (id, ok, t) => { $(id).innerHTML = `<div class="${ok ? 'ok-msg' : 'bad-msg'}">${ok ? '✅ ' : '❌ '}${esc(t)}</div>`; };
@@ -2465,6 +2467,13 @@ function renderAjustes() {
   $('cWorkerTest').onclick = async () => { read(); try { check(); if (!CONN.worker) throw new Error('Pega primero la URL'); $('cWorkerMsg').innerHTML = '<div class="small mt">Probando…</div>'; const h = await api('/api/health'); const q = await api('/api/quotes?s=' + encodeURIComponent('^IBEX,AENA.MC')); const ib = q['^IBEX']; msg('cWorkerMsg', true, `Servidor OK · IBEX 35 ${ib && ib.p ? nf0.format(ib.p) : '—'} · ${h.dispositivos} dispositivo(s) con alertas${h.estado ? ' · vigilando ' + (h.estado.posiciones + h.estado.vigiladas) + ' valores' : ''}`); } catch (e) { msg('cWorkerMsg', false, e.message === 'Failed to fetch' ? 'No responde. Revisa la URL del Worker.' : e.message); } };
   $('cSave').onclick = async () => { read(); try { check(); await saveConn(); toast('Conexiones guardadas'); startDrive(); startLive(); BENCH = null; BENCHS = {}; loadBench(); postState(true); syncLabel(); } catch (e) { toast(e.message); } };
   $('cPush').onclick = async () => { read(); try { check(); if (!CONN.worker) throw new Error('Primero configura y guarda el servidor (paso 2)'); $('cPushMsg').innerHTML = '<div class="small mt">Activando…</div>'; await enablePush(); msg('cPushMsg', true, 'Alertas activadas en este dispositivo. Pulsa «Enviar una prueba».'); } catch (e) { msg('cPushMsg', false, e.message); } };
+  $('cOff').onclick = async () => {
+    if (!confirm('¿Desconectar este dispositivo? Se borran tu clave, las conexiones y los datos de tus Excel guardados aquí (no los Excel).')) return;
+    try { const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null, sub = reg && await reg.pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch (e) {}
+    clearInterval(POLL); await idb.clear();
+    try { Object.keys(localStorage).filter(k => /^(micartera|mc-)/.test(k) && k !== 'micartera.theme').forEach(k => localStorage.removeItem(k)); } catch (e) {}
+    location.reload();
+  };
   $('cLock').onclick = async () => {
     try { if (localStorage.getItem(LOCK_KEY)) { await lockVerify(); localStorage.removeItem(LOCK_KEY); msg('cLockMsg', true, 'Bloqueo quitado'); }
       else { await lockEnable(); LOCK_AT = Date.now(); msg('cLockMsg', true, 'Bloqueo activado: la próxima vez que abras la app te pedirá la huella o la cara'); }
