@@ -1493,7 +1493,10 @@ function lineChart(el, { labels, series, height = 240, fmt = eur, tipTitle, zero
   const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor((W - m.l) / 58))));
   labels.forEach((l, i) => { if (i % every === 0) s += `<text x="${X(i)}" y="${H - 6}" text-anchor="middle">${esc(l)}</text>`; });
   refs.forEach(r => { if (!isNum(r.v)) return; s += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(r.v)}" y2="${Y(r.v)}" stroke="var(${r.color})" stroke-dasharray="4 4" stroke-width="1.5"/><text x="${W - m.r}" y="${Y(r.v) - 5}" text-anchor="end" style="fill:var(${r.color});font-weight:600">${esc(r.label)}</text>`; });
-  vrefs.forEach((r, k) => { if (!isNum(r.i) || r.i < 0 || r.i >= n) return; const x = X(r.i), right = x > W * 0.7; s += `<line x1="${x}" x2="${x}" y1="${m.t}" y2="${H - m.b}" stroke="var(${r.color})" stroke-dasharray="4 4" stroke-width="1.5"/><text x="${right ? x - 6 : x + 6}" y="${m.t + 12 + k * 15}" text-anchor="${right ? 'end' : 'start'}" style="fill:var(${r.color});font-weight:600">${esc(r.label)}</text>`; });
+  const rowX = [];
+  vrefs.forEach((r, k) => { if (!isNum(r.i) || r.i < 0 || r.i >= n) return; const x = X(r.i), right = x > W * 0.7;
+    let row = 0; if (r.stack) { while (row < 3 && rowX[row] !== undefined && Math.abs(x - rowX[row]) < 46) row++; rowX[row] = x; } else row = k;
+    s += `<line x1="${x}" x2="${x}" y1="${m.t}" y2="${H - m.b}" stroke="var(${r.color})" stroke-dasharray="4 4" stroke-width="1.5"${r.stack ? ' opacity=".75"' : ''}/><text x="${right ? x - 5 : x + 5}" y="${m.t + 12 + row * 15}" text-anchor="${right ? 'end' : 'start'}" style="fill:var(${r.color});font-weight:600${r.stack ? ';font-size:11px' : ''}">${esc(r.label)}</text>`; });
   series.forEach(se => {
     const pts = se.values.map((v, i) => isNum(v) ? [X(i), Y(v)] : null).filter(Boolean); if (!pts.length) return;
     if (se.area) s += `<defs><linearGradient id="g${se.color.slice(2)}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(${se.color})" stop-opacity=".22"/><stop offset="1" stop-color="var(${se.color})" stop-opacity="0"/></linearGradient></defs><path d="M${pts[0][0]},${Y(yMin)} L${pts.map(p => p.join(',')).join(' L')} L${pts[pts.length - 1][0]},${Y(yMin)} Z" fill="url(#g${se.color.slice(2)})"/>`;
@@ -2509,7 +2512,7 @@ function renderFicha() {
       return `<div class="card" style="margin-bottom:14px"><div class="chead" style="margin-bottom:4px"><div><h2>Tus operaciones y cobros</h2><div class="sub">${ops.length} operaciones · ${cob.length} dividendos cobrados</div></div></div>
         <ul class="list">${ops.map(o => `<li style="align-items:center"><span class="ic ${/venta/i.test(o.tipo || '') ? 'bad' : 'ok'}" style="font-size:11px">${/venta/i.test(o.tipo || '') ? 'V' : 'C'}</span><div class="body"><div class="ttl">${esc(o.tipo)} · ${nf0.format(o.acc)} acciones a ${price(o.precio, o.div)}</div><div class="txt">${fmtDate(o.f)} · comisión ${price(o.com, o.div)}</div></div><div class="val"><b>${eur(o.eur, 2)}</b></div></li>`).join('')}
         ${cob.map(c => `<li style="align-items:center"><span class="ic num" style="font-size:11px">€</span><div class="body"><div class="ttl">Dividendo</div><div class="txt">${fmtDate(c.f)}</div></div><div class="val"><b class="up">+${eur(c.neto, 2)}</b><br>${eur(c.bruto, 2)} bruto</div></li>`).join('')}</ul></div>`; })()}
-    <div class="card"><div class="chead" style="margin-bottom:6px"><div><h2>Cotización · 52 semanas</h2><div class="sub" id="fChartSub">${FHIST[tk] && FHIST[tk].pts ? 'Cierre de cada día' : 'Cierres semanales'} con tu precio de entrada</div></div></div>
+    <div class="card"><div class="chead" style="margin-bottom:6px"><div><h2>Cotización · 52 semanas</h2><div class="sub" id="fChartSub">${FHIST[tk] && FHIST[tk].pts ? 'Cierre de cada día' : 'Cierres semanales'} con tu precio de entrada y tus compras</div></div></div>
       <div class="chart" id="fChart"></div>
       <div class="range"><span class="mk" style="left:${at(s['Entrada aceptable']) ?? -99}%;background:var(--s3)" title="Entrada aceptable"></span><span class="mk" style="left:${at(pr) ?? -99}%;background:var(--ink)" title="Precio vivo"></span></div>
       <div style="display:flex;justify-content:space-between" class="small"><span>Mín. ${price(lo, dv)}</span><span>${isNum(s['Desde el máximo']) ? pctS(s['Desde el máximo']) + ' desde el máximo' : ''}</span><span>Máx. ${price(hi, dv)}</span></div>
@@ -2542,7 +2545,7 @@ function renderFicha() {
   // Cierres diarios del último año desde el servidor (si no, los semanales del Excel)
   if (!FHIST[tk] && CONN.worker && CONN.key) { FHIST[tk] = { loading: true };
     api('/api/history?s=' + encodeURIComponent(symbolFor(tk)) + '&range=1y').then(h => { FHIST[tk] = h && h.pts && h.pts.length > 60 ? { pts: h.pts } : { none: true }; }).catch(() => { FHIST[tk] = { none: true }; })
-      .finally(() => { if (UI.ficha === tk && FHIST[tk].pts) { fichaChart(tk, s, dv); const sub = document.getElementById('fChartSub'); if (sub) sub.textContent = 'Cierre de cada día con tu precio de entrada'; } }); }
+      .finally(() => { if (UI.ficha === tk && FHIST[tk].pts) { fichaChart(tk, s, dv); const sub = document.getElementById('fChartSub'); if (sub) sub.textContent = 'Cierre de cada día con tu precio de entrada y tus compras'; } }); }
   if (hist.length) barChart(document.getElementById('fDiv'), { labels: hist.map(h => String(h.fy).replace('FY', '')), series: [{ name: 'Dividendo', color: '--s1', values: hist.map(h => h.dpa) }], height: 180, fmt: v => num(v, 3) + ' ' + (hist[0].unidad || ''), tipExtra: i => `<div>BPA: <b>${num(hist[i].bpa, 2)}</b> · Payout: <b>${pct(hist[i].payout, 0)}</b></div>${isNum(hist[i].var) ? `<div>Variación: <b class="${cls(hist[i].var)}">${pctS(hist[i].var)}</b></div>` : ''}` });
 }
 
@@ -2550,10 +2553,19 @@ const FHIST = {};
 function fichaChart(tk, s, dv) {
   const el = document.getElementById('fChart'); if (!el) return;
   const H = FHIST[tk], refs = [{ v: s['Entrada aceptable'], label: 'Entrada', color: '--s3' }];
-  if (H && H.pts) { const pts = H.pts.filter(p => isNum(p[1])), d = pts.map(p => Math.floor(p[0] / 86400000) + 25569);
-    lineChart(el, { labels: d.map(x => fmtMonth(x)), series: [{ name: 'Cierre', color: '--s1', values: pts.map(p => p[1]), area: true }], zero: false, height: 220, fmt: v => price(v, dv), tipTitle: i => fmtDate(d[i]), refs }); return; }
-  const series = DATA.cot.s[tk] || [], dates = DATA.cot.dates;
-  if (series.some(isNum)) lineChart(el, { labels: dates.map(d => isNum(d) ? fmtMonth(d) : ''), series: [{ name: 'Cierre', color: '--s1', values: series, area: true }], zero: false, height: 220, fmt: v => price(v, dv), tipTitle: i => isNum(dates[i]) ? 'Semana del ' + fmtDate(dates[i]) : '', refs });
+  // Compras y ventas de esta empresa: una línea vertical en el día (o la semana) de la operación con el número de acciones
+  const opsMarks = d => { const by = {};
+    for (const o of (DATA.ops || []).filter(o => o.tk === tk && isNum(o.f) && isNum(o.acc))) {
+      if (!d.length || o.f < d[0] - 7 || o.f > d[d.length - 1] + 7) continue;
+      let i = d.findIndex(x => isNum(x) && x >= Math.floor(o.f)); if (i < 0) i = d.length - 1;
+      if (!by[i]) by[i] = { i, c: 0, v: 0, ops: [] }; const b = by[i]; (/venta/i.test(o.tipo || '') ? (b.v += o.acc) : (b.c += o.acc)); b.ops.push(o); }
+    const list = Object.values(by).sort((a, b) => a.i - b.i);
+    return { list, vrefs: list.map(b => ({ i: b.i, stack: true, color: b.v && !b.c ? '--down' : '--up', label: [b.c ? '+' + nf0.format(b.c) : '', b.v ? '−' + nf0.format(b.v) : ''].filter(Boolean).join(' ') + ' acc.' })),
+      extra: i => { const b = by[i]; return b ? b.ops.map(o => `<div style="margin-top:4px"><b>${/venta/i.test(o.tipo || '') ? 'Vendiste' : 'Compraste'} ${nf0.format(o.acc)} acciones</b> a ${price(o.precio, o.div)} · ${fmtDate(o.f)}</div>`).join('') : ''; } }; };
+  if (H && H.pts) { const pts = H.pts.filter(p => isNum(p[1])), d = pts.map(p => Math.floor(p[0] / 86400000) + 25569), om = opsMarks(d);
+    lineChart(el, { labels: d.map(x => fmtMonth(x)), series: [{ name: 'Cierre', color: '--s1', values: pts.map(p => p[1]), area: true }], zero: false, height: 220, fmt: v => price(v, dv), tipTitle: i => fmtDate(d[i]), refs, vrefs: om.vrefs, extra: om.extra }); return; }
+  const series = DATA.cot.s[tk] || [], dates = DATA.cot.dates, om = opsMarks(dates.map(x => isNum(x) ? x : NaN));
+  if (series.some(isNum)) lineChart(el, { labels: dates.map(d => isNum(d) ? fmtMonth(d) : ''), series: [{ name: 'Cierre', color: '--s1', values: series, area: true }], zero: false, height: 220, fmt: v => price(v, dv), tipTitle: i => isNum(dates[i]) ? 'Semana del ' + fmtDate(dates[i]) : '', refs, vrefs: om.vrefs, extra: om.extra });
   else el.innerHTML = '<div class="small">Sin cotizaciones guardadas.</div>';
 }
 
