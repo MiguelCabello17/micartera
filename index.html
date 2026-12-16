@@ -2133,6 +2133,55 @@ function afterPlan() {
   const t = UI.planTab || 'futuro'; if (t === 'futuro') afterFuturo(); if (t === 'renta') afterRenta();
 }
 
+// Plan frente a realidad: tu patrimonio real a valor de mercado (Excel de gastos, cierre de cada mes; el mes en curso, hoy)
+// frente a lo que tu plan preveía desde el mes de partida. El plan arranca con tu patrimonio real de ese mes y le suma,
+// mes a mes, lo que la Proyección prevé que ganes y aportes (mismas variables que arriba). Todo en € corrientes.
+function planReal() {
+  const G = GASTOS, c0 = DATA && DATA.proyIn; if (!G || !G.pat.length || !c0 || !isNum(c0.K5)) return null;
+  const mi = s => { const d = sd(s); return d.getUTCFullYear() * 12 + d.getUTCMonth(); }, ser = k => Date.UTC(Math.floor(k / 12), k % 12, 1) / 86400000 + 25569;
+  const eom = k => Date.UTC(Math.floor(k / 12), k % 12 + 1, 0) / 86400000 + 25569;
+  const PM = patMercado(), pts = G.pat.map((p, i) => ({ k: mi(p.f), v: i === G.pat.length - 1 && PM ? PM.total : isNum(p.mer) ? p.mer : isNum(p.tcd) ? p.tcd : p.total })).filter(p => isNum(p.v));
+  if (pts.length < 2) return null;
+  const kHoy = pts[pts.length - 1].k, opts = PLANREAL_DESDE.map(([id, l, f]) => ({ id, l, k: f(kHoy) })).filter(o => pts.some(p => p.k <= o.k));
+  const sel = opts.find(o => o.id === (UI.prDesde || 'anio')) || opts[0]; if (!sel) return null;
+  const k0 = Math.max(sel.k, pts[0].k), p0 = pts.find(p => p.k >= k0); if (!p0 || p0.k >= kHoy) return null;
+  const kFin = kHoy + 24, n = kFin - p0.k + 1, base = { ...proyVars(), G11: 0, C14: 0, K7: c0.K7 };
+  // Plan desde el mes de partida (fila 0 = cierre de ese mes)
+  const sp = simProy({ ...base, K6: eom(p0.k + 1) }).rows, plan = Array.from({ length: n }, (_, j) => sp[j] ? p0.v + sp[j].O - sp[0].O : null);
+  // Lo que sale si recalculas el plan desde hoy (con tu patrimonio real de hoy)
+  const sh = simProy({ ...base, K6: eom(kHoy + 1), K7: V.live ? V.C.valor : c0.K7 }).rows, real = Array(n).fill(null), desdeHoy = Array(n).fill(null);
+  pts.forEach(p => { if (p.k >= p0.k) real[p.k - p0.k] = p.v; });
+  const iHoy = kHoy - p0.k, vHoy = real[iHoy];
+  for (let j = 0; iHoy + j < n; j++) if (sh[j]) desdeHoy[iHoy + j] = vHoy + sh[j].O - sh[0].O;
+  const labels = Array.from({ length: n }, (_, j) => fmtMonth(ser(p0.k + j)));
+  const dif = vHoy - plan[iHoy], meses = iHoy, ganReal = vHoy - p0.v, ganPlan = plan[iHoy] - p0.v;
+  return { opts, sel, labels, real, plan, desdeHoy, iHoy, vHoy, dif, difPct: plan[iHoy] ? dif / plan[iHoy] : null, meses, ganReal, ganPlan, desde: fmtMonth(ser(p0.k)), p0: p0.v, fin: { plan: plan[n - 1], hoy: desdeHoy[n - 1], label: labels[n - 1] } };
+}
+const PLANREAL_DESDE = [['anio', 'Este año', k => k - (k % 12) - 1], ['12m', '12 meses', k => k - 12], ['6m', '6 meses', k => k - 6], ['3a', '3 años', k => k - 36]];
+function vPlanReal() {
+  const R = planReal();
+  if (!R) return GASTOS ? '' : `<div class="card mt"><div class="chead"><div><h2>Plan frente a realidad</h2><div class="sub">Para comparar tu plan con lo que has conseguido de verdad necesito tu Excel de gastos (pestaña Patrimonio y gastos).</div></div></div></div>`;
+  const up = R.dif >= 0, ritmo = R.ganPlan ? R.ganReal / R.ganPlan : null;
+  return `<div class="card mt"><div class="chead"><div><h2>Plan frente a realidad</h2><div class="sub">Tu patrimonio real a valor de mercado (cierre de cada mes; el último, hoy) frente a lo que tu plan preveía desde ${esc(R.desde.toLowerCase())}. € corrientes.</div></div>
+      <div class="seg" id="prSeg">${R.opts.map(o => `<button data-v="${o.id}" aria-pressed="${o.id === R.sel.id}">${esc(o.l)}</button>`).join('')}</div></div>
+    <div class="grid g4" style="margin-bottom:10px">
+      ${kpi('Real hoy', eur(R.vHoy), 'desde ' + eur(R.p0) + ' en ' + R.desde.toLowerCase())}
+      ${kpi('Según el plan, hoy', eur(R.plan[R.iHoy]), R.meses + ' mes' + (R.meses === 1 ? '' : 'es') + ' de plan')}
+      <div class="card kpi"><div class="l">${up ? 'Vas por delante' : 'Vas por detrás'}</div><div class="v" style="color:var(${up ? '--good' : '--bad'})">${up ? '+' : '−'}${eur(Math.abs(R.dif))}</div><div class="f">${isNum(R.difPct) ? (up ? '+' : '−') + pct(Math.abs(R.difPct), 1) + ' frente al plan' : ''}</div></div>
+      ${kpi('Ritmo', isNum(ritmo) ? pct(ritmo, 0) : '—', 'de lo que el plan preveía ganar: ' + eur(R.ganReal) + ' de ' + eur(R.ganPlan))}
+    </div>
+    <div class="legend"><span><i style="background:var(--s1)"></i>Real</span><span><i style="background:var(--s3)"></i>Plan desde ${esc(R.desde.toLowerCase())}</span><span><i style="background:var(--s2)"></i>Plan recalculado desde hoy</span></div>
+    <div class="chart" id="prChart"></div>
+    <div class="small mt">En ${esc(R.fin.label.toLowerCase())}: el plan de partida te llevaría a ${eur(R.fin.plan)}; recalculado desde lo que tienes hoy, a ${eur(R.fin.hoy)}. El real incluye todas tus cuentas, deudas a tu favor y tus acciones y fondos a precio de mercado; el plan suma lo que prevé que aportes y ganes cada mes con las variables de abajo.</div></div>`;
+}
+function afterPlanReal() {
+  document.querySelectorAll('#prSeg button').forEach(b => b.addEventListener('click', () => { UI.prDesde = b.dataset.v; saveUI(); render(); }));
+  const R = planReal(), el = document.getElementById('prChart'); if (!R || !el) return;
+  lineChart(el, { labels: R.labels, zero: false, height: 260, series: [{ name: 'Real', color: '--s1', values: R.real, area: true }, { name: 'Plan desde ' + R.desde.toLowerCase(), color: '--s3', values: R.plan, dash: true }, { name: 'Plan desde hoy', color: '--s2', values: R.desdeHoy, dash: true }],
+    vrefs: [{ i: R.iHoy, label: 'Hoy', color: '--ink-3' }],
+    extra: i => isNum(R.real[i]) && isNum(R.plan[i]) ? `<div style="margin-top:4px">${R.real[i] >= R.plan[i] ? 'Por delante' : 'Por detrás'} del plan: <b>${R.real[i] >= R.plan[i] ? '+' : '−'}${eur(Math.abs(R.real[i] - R.plan[i]))}</b></div>` : '' });
+}
+
 function vFuturo() {
   const P = DATA.proy ? { ...DATA.proy, ...proyLive() } : null, Q = DATA.prev;
   if (!P) return '<div class="card">No encuentro la hoja Proyección en tu Excel.</div>';
@@ -2141,6 +2190,7 @@ function vFuturo() {
   ${Object.keys(proyOver()).length ? `<div class="callout row mt" style="margin:0 0 14px"><span>✏️</span><div>Proyección con <b>${Object.keys(proyOver()).length} variable${Object.keys(proyOver()).length > 1 ? 's' : ''} cambiada${Object.keys(proyOver()).length > 1 ? 's' : ''}</b> respecto a tu Excel · <a href="#pvars">ver variables</a></div></div>` : `<div class="small" style="margin:0 0 10px"><a href="#pvars">✏️ Cambiar las variables del plan</a></div>`}
   <div class="grid g4">${P.hitos.filter(h => h.l).map(hito).join('')}</div>
   ${(() => { const c = proyVars(); return isNum(c.C6) && isNum(c.C15) ? `<div class="small mt">Acciones: el dividendo por acción crece un ${pct(c.C6, 1)} al año y el precio lo mismo, así que no se cuenta dos veces. Rentabilidad total de tus acciones ≈ ${pct(c.C6 + c.C15 * (1 - (c.C16 || 0)), 1)} (precio + dividendo neto reinvertido).</div>` : ''; })()}
+  ${vPlanReal()}
   <div class="card mt"><div class="chead"><div><h2>Tu patrimonio, año a año</h2><div class="sub">Proyección de tu Plan financiero (cada diciembre). En € de hoy = descontando la inflación.</div></div>
     <div class="legend"><span><i style="background:var(--s1)"></i>Patrimonio</span><span><i style="background:var(--s3)"></i>En € de hoy</span><span><i style="background:var(--s4)"></i>Con la casa (€ de hoy)</span></div></div>
     <div class="chart" id="proyChart"></div></div>
@@ -2179,7 +2229,7 @@ function wireProyForm() {
   const r = document.getElementById('pvReset'); if (r) r.onclick = () => { save({}); toast('Plan con los valores de tu Excel'); };
 }
 function afterFuturo() {
-  wireProyForm();
+  wireProyForm(); afterPlanReal();
   const PL = DATA.proy ? proyLive() : { anual: [], hitos: [] }, A = PL.anual; if (!A.length) return;
   const extra = i => `<div style="margin-top:4px">Edad: <b>${A[i].edad}</b> · ${esc(A[i].fase || '')}</div><div>Aportas ese año: <b>${eur(A[i].aport)}</b></div><div>Dividendos netos: <b>${eur(A[i].div)}</b></div>`;
   // Marcas: independencia financiera, jubilación y compra de la casa (primer año en cada fase)
