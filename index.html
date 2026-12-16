@@ -2146,17 +2146,23 @@ function planReal() {
     .filter((o, i, a) => o.id === 'orig' || !a.some((x, j) => j < i && x.k === o.k)); // sin botones repetidos (p. ej. «Este año» en diciembre = plan original)
   const sel = opts.find(o => o.id === (UI.prDesde || 'orig')) || opts[0]; if (!sel) return null;
   const k0 = Math.max(sel.k, pts[0].k), p0 = pts.find(p => p.k >= k0); if (!p0 || p0.k >= kHoy) return null;
-  const kFin = kHoy + 24, n = kFin - p0.k + 1, base = { ...proyVars(), G11: 0, C14: 0, K7: c0.K7 };
+  const largo = UI.prHz === '50a', kFin = largo ? p0.k + 600 : kHoy + 24, n = kFin - p0.k + 1, base = { ...proyVars(), G11: 0, C14: 0, K7: c0.K7 };
   // Plan desde el mes de partida (fila 0 = cierre de ese mes)
-  const sp = simProy({ ...base, K6: eom(p0.k + 1) }).rows, plan = Array.from({ length: n }, (_, j) => sp[j] ? p0.v + sp[j].O - sp[0].O : null);
+  // Cada plan hace crecer exactamente el patrimonio con el que arranca: fondos, acciones y liquidez se escalan en la misma proporción (el colchón no cambia)
+  const escala = (c, v) => { const inv = (c.K8 || 0) + (c.K7 || 0) + (c.G12 || 0), f = inv > 0 ? Math.max(0, (v - (c.G14 || 0)) / inv) : 1; return { ...c, K7: (c.K7 || 0) * f, K8: (c.K8 || 0) * f, G12: (c.G12 || 0) * f }; };
+  const sp = simProy(escala({ ...base, K6: eom(p0.k + 1) }, p0.v)).rows, plan = Array.from({ length: n }, (_, j) => sp[j] ? p0.v + sp[j].O - sp[0].O : null);
   // Lo que sale si recalculas el plan desde hoy (con tu patrimonio real de hoy)
-  const sh = simProy({ ...base, K6: eom(kHoy + 1), K7: V.live ? V.C.valor : c0.K7 }).rows, real = Array(n).fill(null), desdeHoy = Array(n).fill(null);
+  const real = Array(n).fill(null), desdeHoy = Array(n).fill(null);
   pts.forEach(p => { if (p.k >= p0.k) real[p.k - p0.k] = p.v; });
   const iHoy = kHoy - p0.k, vHoy = real[iHoy];
+  const sh = simProy(escala({ ...base, K6: eom(kHoy + 1), K7: V.live ? V.C.valor : c0.K7 }, vHoy)).rows;
   for (let j = 0; iHoy + j < n; j++) if (sh[j]) desdeHoy[iHoy + j] = vHoy + sh[j].O - sh[0].O;
-  const labels = Array.from({ length: n }, (_, j) => fmtMonth(ser(p0.k + j)));
+  const labels = Array.from({ length: n }, (_, j) => largo ? String(Math.floor((p0.k + j) / 12)) : fmtMonth(ser(p0.k + j)));
+  // En la vista larga: edad y € de hoy en cada punto, y marcas de independencia y jubilación
+  const edad = j => sp[j] ? sp[j].C : null, hoyE = j => sp[j] && sp[j].O ? sp[j].Q / sp[j].O : null, cv = proyVars();
+  const indepE = (proyLive().hitos.find(h => /Independencia/i.test(h.l)) || {}).v, iJub = largo ? sp.findIndex(r => r.n > 0 && r.C >= cv.C11) : -1, iInd = largo && isNum(indepE) ? sp.findIndex(r => r.n > 0 && r.C >= indepE) : -1;
   const dif = vHoy - plan[iHoy], meses = iHoy, ganReal = vHoy - p0.v, ganPlan = plan[iHoy] - p0.v;
-  return { opts, sel, labels, real, plan, desdeHoy, iHoy, vHoy, dif, difPct: plan[iHoy] ? dif / plan[iHoy] : null, meses, ganReal, ganPlan, desde: fmtMonth(ser(p0.k)), nombre: sel.id === 'orig' ? 'Plan original (' + fmtMonth(ser(p0.k)).toLowerCase() + ')' : 'Plan desde ' + fmtMonth(ser(p0.k)).toLowerCase(), orig: sel.id === 'orig', p0: p0.v, fin: { plan: plan[n - 1], hoy: desdeHoy[n - 1], label: labels[n - 1] } };
+  return { opts, sel, labels, real, plan, desdeHoy, iHoy, vHoy, dif, difPct: plan[iHoy] ? dif / plan[iHoy] : null, meses, ganReal, ganPlan, desde: fmtMonth(ser(p0.k)), nombre: sel.id === 'orig' ? 'Plan original (' + fmtMonth(ser(p0.k)).toLowerCase() + ')' : 'Plan desde ' + fmtMonth(ser(p0.k)).toLowerCase(), orig: sel.id === 'orig', p0: p0.v, fin: { plan: plan[n - 1], hoy: desdeHoy[n - 1], label: largo ? fmtMonth(ser(kFin)) : labels[n - 1] }, largo, edad, hoyE, iJub, iInd, indepE, jubE: cv.C11 };
 }
 // «Plan original»: el plan empezó sobre el papel en diciembre de 2025; siempre está y es el de partida por defecto
 const PLAN_ORIGINAL_K = 2025 * 12 + 11;
@@ -2166,7 +2172,8 @@ function vPlanReal() {
   if (!R) return GASTOS ? '' : `<div class="card mt"><div class="chead"><div><h2>Plan frente a realidad</h2><div class="sub">Para comparar tu plan con lo que has conseguido de verdad necesito tu Excel de gastos (pestaña Patrimonio y gastos).</div></div></div></div>`;
   const up = R.dif >= 0, ritmo = R.ganPlan ? R.ganReal / R.ganPlan : null;
   return `<div class="card mt"><div class="chead"><div><h2>Plan frente a realidad</h2><div class="sub">Tu patrimonio real a valor de mercado (cierre de cada mes; el último, hoy) frente a ${R.orig ? 'tu plan original, el que empezaste sobre el papel en diciembre de 2025' : 'lo que tu plan preveía desde ' + esc(R.desde.toLowerCase())}. € corrientes.</div></div>
-      <div class="seg" id="prSeg">${R.opts.map(o => `<button data-v="${o.id}" aria-pressed="${o.id === R.sel.id}">${esc(o.l)}</button>`).join('')}</div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><div class="seg" id="prSeg">${R.opts.map(o => `<button data-v="${o.id}" aria-pressed="${o.id === R.sel.id}">${esc(o.l)}</button>`).join('')}</div>
+      <div class="seg" id="prHz" title="Hasta dónde ver el plan">${[['2a', '2 años'], ['50a', '50 años']].map(([v, l]) => `<button data-v="${v}" aria-pressed="${(UI.prHz || '2a') === v}">${l}</button>`).join('')}</div></div></div>
     <div class="grid g4" style="margin-bottom:10px">
       ${kpi('Real hoy', eur(R.vHoy), 'desde ' + eur(R.p0) + ' en ' + R.desde.toLowerCase())}
       ${kpi('Según el plan, hoy', eur(R.plan[R.iHoy]), R.meses + ' mes' + (R.meses === 1 ? '' : 'es') + ' de plan')}
@@ -2175,14 +2182,17 @@ function vPlanReal() {
     </div>
     <div class="legend"><span><i style="background:var(--s1)"></i>Real</span><span><i style="background:var(--s3)"></i>${esc(R.nombre)}</span><span><i style="background:var(--s2)"></i>Plan recalculado desde hoy</span></div>
     <div class="chart" id="prChart"></div>
-    <div class="small mt">En ${esc(R.fin.label.toLowerCase())}: ${R.orig ? 'el plan original' : 'el plan de partida'} te llevaría a ${eur(R.fin.plan)}; recalculado desde lo que tienes hoy, a ${eur(R.fin.hoy)}. El real incluye todas tus cuentas, deudas a tu favor y tus acciones y fondos a precio de mercado; el plan suma lo que prevé que aportes y ganes cada mes con las variables de abajo.</div></div>`;
+    <div class="small mt">En ${esc(R.fin.label.toLowerCase())}: ${R.orig ? 'el plan original' : 'el plan de partida'} te llevaría a ${eur(R.fin.plan)}; recalculado desde lo que tienes hoy, a ${eur(R.fin.hoy)}${R.largo ? ' (en € de hoy, descontando la inflación del plan: ' + eur(R.fin.plan * (R.hoyE(R.labels.length - 1) || 1)) + ' y ' + eur(R.fin.hoy * (R.hoyE(R.labels.length - 1) || 1)) + '). Pasa el dedo por el gráfico para ver cada año con tu edad' : ''}. El real incluye todas tus cuentas, deudas a tu favor y tus acciones y fondos a precio de mercado; el plan suma lo que prevé que aportes y ganes cada mes con las variables de abajo.</div></div>`;
 }
 function afterPlanReal() {
   document.querySelectorAll('#prSeg button').forEach(b => b.addEventListener('click', () => { UI.prDesde = b.dataset.v; saveUI(); render(); }));
+  document.querySelectorAll('#prHz button').forEach(b => b.addEventListener('click', () => { UI.prHz = b.dataset.v; saveUI(); render(); }));
   const R = planReal(), el = document.getElementById('prChart'); if (!R || !el) return;
-  lineChart(el, { labels: R.labels, zero: false, height: 260, series: [{ name: 'Real', color: '--s1', values: R.real, area: true }, { name: R.nombre, color: '--s3', values: R.plan, dash: true }, { name: 'Plan desde hoy', color: '--s2', values: R.desdeHoy, dash: true }],
-    vrefs: [{ i: R.iHoy, label: 'Hoy', color: '--ink-3' }],
-    extra: i => isNum(R.real[i]) && isNum(R.plan[i]) ? `<div style="margin-top:4px">${R.real[i] >= R.plan[i] ? 'Por delante' : 'Por detrás'} del plan: <b>${R.real[i] >= R.plan[i] ? '+' : '−'}${eur(Math.abs(R.real[i] - R.plan[i]))}</b></div>` : '' });
+  lineChart(el, { labels: R.labels, zero: R.largo, height: R.largo ? 300 : 260, series: [{ name: 'Real', color: '--s1', values: R.real, area: true }, { name: R.nombre, color: '--s3', values: R.plan, dash: true }, { name: 'Plan desde hoy', color: '--s2', values: R.desdeHoy, dash: true }],
+    vrefs: [{ i: R.iHoy, label: 'Hoy', color: '--ink-3' }, ...(R.iInd > 0 ? [{ i: R.iInd, label: '🎯 Independencia (' + R.indepE + ')', color: '--s3' }] : []), ...(R.iJub > 0 && R.iJub !== R.iInd ? [{ i: R.iJub, label: 'Jubilación (' + R.jubE + ')', color: '--s2' }] : [])],
+    tipTitle: R.largo ? i => R.labels[i] + (isNum(R.edad(i)) ? ' · ' + R.edad(i) + ' años' : '') : undefined,
+    extra: i => (isNum(R.real[i]) && isNum(R.plan[i]) ? `<div style="margin-top:4px">${R.real[i] >= R.plan[i] ? 'Por delante' : 'Por detrás'} del plan: <b>${R.real[i] >= R.plan[i] ? '+' : '−'}${eur(Math.abs(R.real[i] - R.plan[i]))}</b></div>` : '')
+      + (R.largo && isNum(R.hoyE(i)) && isNum(R.plan[i]) ? `<div style="margin-top:4px">En € de hoy: plan <b>${eur(R.plan[i] * R.hoyE(i))}</b>${isNum(R.desdeHoy[i]) ? ' · desde hoy <b>' + eur(R.desdeHoy[i] * R.hoyE(i)) + '</b>' : ''}</div>` : '') });
 }
 
 function vFuturo() {
